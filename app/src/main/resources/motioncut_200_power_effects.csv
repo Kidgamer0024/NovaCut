@@ -1,0 +1,201 @@
+ID,Category,Effect name,Short description,How to build,Controls,Difficulty
+27401,AI Subject,Text Behind Subject,Title sits between the person and the background,"Segment subject; layer background, text, then subject","text, position, shadow, feather",Easy
+27402,AI Subject,Subject Clone Trail,Past poses stay on screen as the person moves,Cache masked frames every N frames; draw under live subject,"copies, spacing, fade",Medium
+27403,AI Subject,Freeze and Name Card,"Person freezes, gains an outline and title, then resumes",Hold frame; segment; stroke mask; animate card,"hold time, name, stroke color",Easy
+27404,AI Subject,Background Time-Lapse,Background races while the subject moves normally,Segment; retime a clean background plate separately (static camera),"background speed, edge blend",Hard
+27405,AI Subject,Frame Break Pop-Out,Subject bursts out of a bordered frame,Draw inset frame; allow masked pixels outside its bounds,"frame size, break side, shadow",Medium
+27406,AI Subject,Die-Cut Sticker,Subject becomes a wobbling sticker,Dilate mask; add border and drop shadow; animate jitter,"border, wobble, shadow",Easy
+27407,AI Subject,Background Swap with Light Match,New background with the subject color-matched to it,Segment; transfer color statistics; add light wrap,"match strength, wrap width",Hard
+27408,AI Subject,Vanishing Person,Person fades out of a locked-off shot,Temporal-median clean plate; blend inside grown mask,"target, fade time, feather",Hard
+27409,AI Subject,Color-Isolated Subject,"Subject in color, world in monochrome",Segment; desaturate background only,"saturation, tint, feather",Easy
+27410,AI Subject,Silhouette Echo Rings,Outlines radiate from the body,Extract mask contour; scale delayed copies outward,"rate, color, thickness",Medium
+27411,AI Subject,Virtual Portrait Relight,Drag a light around a face after filming,Estimate normals from face mesh or depth; shade additively,"light angle, color, power",Hard
+27412,AI Subject,Smart Vertical Reframe,Converts wide video to 9:16 keeping the subject framed,Detect subject; compute smoothed crop path,"smoothness, headroom, target",Medium
+27413,AI Subject,Privacy Auto-Blur,Faces and plates stay hidden as they move,Detect and track; blur regions; manual keep list,"blur type, size, keep list",Medium
+27414,AI Subject,Silhouette Window,Subject shape reveals a second clip,Use subject mask as track matte for clip B,"clip B, scale, outline",Easy
+27415,AI Subject,Long Stylized Shadow,Graphic shadow grows behind the subject,"Offset, skew and blur the mask","angle, length, softness",Easy
+27416,AI Subject,Scan-Line Transform,A scan bar turns the person into a line drawing,Animated wipe between source and edge render inside mask,"speed, style, color",Medium
+27417,AI Subject,Crowd Spotlight,Everyone dims except the chosen person,Instance segmentation with tap select,"dim level, outline",Hard
+27418,AI Subject,Texture-Safe Skin Smooth,"Smooths skin while keeping eyes, hair and pores",Face parsing plus frequency separation,"strength, texture retain",Medium
+27419,AI Subject,Studio Rim Light,Adds a colored backlight edge,Take one-sided mask edge band; screen blend,"color, side, width",Medium
+27420,AI Subject,Selective Mannequin Freeze,One person freezes while others keep moving,"Instance mask, clean plate and held cutout","target, start, duration",Hard
+27421,Depth and 3D,Photo to 3D Parallax,A still photo gains a moving camera,Depth estimate; displace mesh; inpaint gaps,"path, depth amount, duration",Medium
+27422,Depth and 3D,Tap-to-Refocus,Choose and animate focus after filming,Depth map drives variable lens blur,"focus point, aperture, pull time",Medium
+27423,Depth and 3D,Depth Fog,Fog thickens naturally with distance,Blend fog color by depth with animated noise,"density, color, start distance",Easy
+27424,Depth and 3D,Depth Slice Transition,Next clip arrives layer by layer from the back,Threshold depth into bands; reveal in order,"bands, order, softness",Medium
+27425,Depth and 3D,Depth-Placed Text,Words sit in the scene and pass behind near objects,Compare text plane depth with depth map,"depth, size, motion",Medium
+27426,Depth and 3D,Vertigo Dolly Zoom,Background stretches while subject size holds,Scale background and subject in opposite compensation,"amount, duration, easing",Hard
+27427,Depth and 3D,Depth Scan Pulse,A glowing ring sweeps from near to far,Animate narrow depth threshold with glow,"speed, color, width",Easy
+27428,Depth and 3D,Oval Cinema Bokeh,Wide-lens style background blur,Depth blur with elliptical kernel on highlights,"squeeze, aperture, bloom",Medium
+27429,Depth and 3D,Two-Layer Snowfall,Flakes pass both behind and in front of people,Give particles depth; test against depth map,"count, wind, depth spread",Medium
+27430,Depth and 3D,Moving Scene Light,A virtual lamp travels through the shot,Normals from depth; point-light shading,"path, color, falloff",Hard
+27431,Depth and 3D,Living Miniature,Real streets look like tiny models,"Depth blur, saturation lift and stepped frame rate","focus band, saturation, fps",Easy
+27432,Depth and 3D,Exploded Layers,Scene separates into floating planes,"Depth layering, inpainting and virtual camera orbit","spacing, orbit, layers",Hard
+27433,Depth and 3D,Point Cloud Dissolve,Footage breaks into drifting 3D dots,Back-project pixels using depth; animate points,"density, scatter, size",Hard
+27434,Depth and 3D,Mirror Floor,Subject reflects on a glossy ground,Flip masked subject; fade and blur by distance,"floor line, gloss, ripple",Medium
+27435,Depth and 3D,Gyro Holo Card,Clip becomes a tilting foil card,3D plane with sensor tilt and iridescent shader,"tilt, foil, thickness",Medium
+27436,Depth and 3D,Rain with Depth Splashes,Rain falls through space and splashes on surfaces,Depth-aware particles with collision estimate,"rate, angle, splash size",Hard
+27437,Depth and 3D,Far-Field Heat Shimmer,Only distant areas ripple with heat,Noise displacement weighted by depth,"strength, speed, start depth",Easy
+27438,Depth and 3D,Wiggle Stereo,3D wiggle loop from a single frame,Synthesize two viewpoints from depth; alternate,"parallax, rate",Medium
+27439,Depth and 3D,Infinite Image Zoom,Camera dives through a chain of pictures,Nest each image inside the previous; exponential scale,"images, anchors, speed",Medium
+27440,Depth and 3D,Depth Split Grade,Separate looks for foreground and background,Soft depth mask blends two LUTs,"split point, two looks, feather",Easy
+27441,Motion Tracking,Pinned Callout,Label and leader line follow an object,Point or box tracker drives graphic anchor,"text, offset, line style",Easy
+27442,Motion Tracking,Screen Replacement,Put new content on a moving phone or monitor,"Planar tracking, corner pin and occlusion mask","media, glare, blur match",Hard
+27443,Motion Tracking,Wall Mural Placement,Artwork stays painted on a real surface,Planar track; multiply blend to keep texture,"image, opacity, texture",Medium
+27444,Motion Tracking,Hand Light Painting,Fingertips draw glowing strokes in air,Hand landmarks emit persistent stroke buffer,"color, width, decay",Medium
+27445,Motion Tracking,Object Motion Ribbon,A colored ribbon follows any tapped object,Track position; build tapered spline,"length, width, gradient",Easy
+27446,Motion Tracking,Live Speed Tag,A tag shows estimated speed of a mover,Track pixels; user sets scale reference,"units, reference length, style",Medium
+27447,Motion Tracking,World-Locked 3D Title,Text stays in place as the camera moves,Solve camera pose; render 3D text,"font, depth, anchor",Hard
+27448,Motion Tracking,Lock-On Stabilize,Chosen subject stays centered,Invert tracked motion; scale to cover edges,"smoothness, zoom limit",Medium
+27449,Motion Tracking,Auto Follow Zoom,Smooth punch-in follows the action,Tracker drives eased crop,"zoom, lag, dead zone",Easy
+27450,Motion Tracking,Face Cover Stickers,Graphics stick to faces through head turns,Face mesh pose drives sticker transform,"sticker, scale, offset",Medium
+27451,Motion Tracking,Ball Tracer,Draws the flight arc of a ball,"Detect, track and fit trajectory","color, width, prediction",Hard
+27452,Motion Tracking,Palm Energy Orb,Glowing orb rests in an open hand,Hand pose controls particle emitter and light,"size, color, turbulence",Medium
+27453,Motion Tracking,Neon Skeleton,Glowing lines trace body movement,Pose landmarks rendered with glow,"color, thickness, trail",Easy
+27454,Motion Tracking,Footstep Bursts,Dust or light erupts at each step,Detect foot contact from pose velocity,"burst type, size, sensitivity",Medium
+27455,Motion Tracking,Magnifier Follow,A loupe tracks a small detail,Track target; enlarge in circular inset,"zoom, size, position",Easy
+27456,Motion Tracking,Tap-to-Erase Object,Remove a moving object from video,Propagate mask; video inpainting,"mask grow, quality",Hard
+27457,Motion Tracking,Pinned Measurement Line,Animated ruler links two moving points,Two trackers; user-calibrated units,"points, units, label",Medium
+27458,Motion Tracking,Locked Sky Replacement,New sky moves correctly with the camera,Sky segmentation plus background motion estimate,"sky, horizon, color match",Hard
+27459,Motion Tracking,Match-Cut Aligner,Lines up faces or objects across clips,"Detect anchors; solve scale, rotation and position","anchor type, ghost preview",Medium
+27460,Motion Tracking,Eye Glow Tracker,Eyes emit tracked light streaks,Iris landmarks drive glow and trails,"color, flare, trail",Medium
+27461,Time and Motion,Flow Slow Motion,Smooth slow motion from normal footage,Optical-flow frame interpolation,"speed, artifact fallback",Hard
+27462,Time and Motion,Curve Speed Ramp,Speed changes along an editable curve,Remap timestamps; blend or interpolate frames,"curve, pitch keep, blur",Medium
+27463,Time and Motion,Slit Scan,Time smears across the picture,Sample each row or column from a different frame,"direction, delay, reverse",Medium
+27464,Time and Motion,Brightness Time Warp,Bright and dark areas play at different moments,Luma selects offset from frame ring buffer,"max delay, invert, blur",Medium
+27465,Time and Motion,Fake Long Exposure,Water and traffic become silky trails,Accumulate frames with average or lighten,"window, mode, decay",Easy
+27466,Time and Motion,Color Echo Trails,Movement leaves rainbow afterimages,Delayed frames tinted and screen blended,"count, delay, palette",Easy
+27467,Time and Motion,Action Sequence Still,Every stage of a jump appears in one image,Align frames; composite moving regions,"poses, spacing, order",Medium
+27468,Time and Motion,True Datamosh Transition,Old pixels smear with the next shot's motion,Warp last frame using clip B flow vectors,"duration, bleed, reset",Hard
+27469,Time and Motion,Motion-Only Color,Only moving things show color,Frame difference or flow magnitude mask,"threshold, decay, tint",Easy
+27470,Time and Motion,Tape Rewind,Footage scrubs backward with analog noise,Reverse segment; add tracking lines and audio chirp,"speed, noise, duration",Easy
+27471,Time and Motion,Seamless Boomerang,Forward and back loop without a hard bounce,Ping-pong with eased ends and interpolation,"loop length, easing",Easy
+27472,Time and Motion,Perfect Loop Finder,Finds the least visible loop point,Compare frame similarity; short flow blend,"min length, blend",Medium
+27473,Time and Motion,Synthetic Shutter Blur,Natural motion blur added afterward,Blur along optical-flow vectors,"shutter angle, samples",Medium
+27474,Time and Motion,Beat Stutter,Frames repeat rhythmically,Quantize holds to beat grid,"division, repeats, zoom",Easy
+27475,Time and Motion,Frozen Moment Orbit,Time stops while the view swings around,"Held frame, depth mesh and virtual camera","arc, duration, inpaint",Hard
+27476,Time and Motion,Motion Heatmap,Shows where movement happened most,Accumulate flow magnitude into color ramp,"decay, palette, opacity",Easy
+27477,Time and Motion,Hyperlapse Smoother,Turns shaky walking into a gliding timelapse,Select good frames; stabilize camera path,"speed, smoothness, crop",Hard
+27478,Time and Motion,Cinemagraph Brush,Only a painted area keeps moving,Freeze plate; loop masked region,"brush, loop, feather",Medium
+27479,Time and Motion,Time Panels,Strips of the screen show different moments,Offset frame buffer per panel,"panels, delay, borders",Easy
+27480,Time and Motion,Motion Magnifier,Makes tiny vibrations visible,Temporal band-pass amplification,"frequency band, gain",Hard
+27481,Audio Reactive,Kick Punch Zoom,Picture punches in on each kick,Low-band onset drives eased scale,"zoom, decay, sensitivity",Easy
+27482,Audio Reactive,Auto Beat Cut,Arranges clips on the beat,Beat detection; place cuts on downbeats,"bars per cut, clip order",Medium
+27483,Audio Reactive,Bass Shockwave,Ripple distortion bursts from a chosen point,Bass onset launches radial displacement,"origin, strength, speed",Easy
+27484,Audio Reactive,Voice Glow,Speaker's outline glows with their voice,Speech envelope drives subject edge glow,"color, gain, smoothing",Medium
+27485,Audio Reactive,RGB by Frequency,Each color channel reacts to a different band,FFT bands drive separate channel offsets,"band ranges, offset",Easy
+27486,Audio Reactive,Spectrum Landscape,Music builds a scrolling 3D terrain,FFT history deforms a mesh,"height, palette, camera",Medium
+27487,Audio Reactive,Snare Flash Cut,Snares trigger flash accents,Mid-band onset; cap flashes at three per second,"color, intensity, flash cap",Easy
+27488,Audio Reactive,Silence Jump Cuts,Dead air is removed automatically,Detect quiet spans; ripple delete with padding,"threshold, min gap, padding",Easy
+27489,Audio Reactive,Audio Halo,Circular waveform surrounds the subject,Place waveform behind segmented person,"radius, style, color",Medium
+27490,Audio Reactive,Drop Detector,Builds tension and releases at the drop,Energy and spectral change trigger effect sequence,"build effect, drop effect",Hard
+27491,Audio Reactive,Lyric Pop Timing,Words appear on the exact syllable,Align supplied lyrics to vocal audio,"style, offset, animation",Hard
+27492,Audio Reactive,Beat Particle Emitter,Every hit throws particles from the subject,Onsets drive emitter on mask edge,"count, shape, gravity",Medium
+27493,Audio Reactive,Speaker Auto-Switch,Cuts to whoever is talking,Voice activity per mic with minimum shot length,"min shot, wide frequency",Medium
+27494,Audio Reactive,Tempo Kaleidoscope,Mirrors rotate in sync with BPM,Tempo phase drives segment rotation,"segments, division",Easy
+27495,Audio Reactive,Loudness Shake,Camera shake scales with volume,Audio envelope drives noise transform,"max shake, threshold",Easy
+27496,Audio Reactive,Chorus Look Shift,Grade changes when the chorus arrives,Section detection or manual markers switch looks,"two looks, blend time",Medium
+27497,Audio Reactive,Hi-Hat Grain,Texture flickers with high frequencies,High-band envelope modulates grain,"size, amount",Easy
+27498,Audio Reactive,Sound-Triggered Stickers,Claps or hits spawn graphics,Transient classifier or threshold trigger,"asset, position, lifetime",Medium
+27499,Audio Reactive,Auto Music Ducking,Music lowers whenever someone speaks,Voice activity controls music gain envelope,"reduction, attack, release",Easy
+27500,Audio Reactive,Half-Time Groove Ramp,Video speed breathes with the rhythm,Beat phase modulates time remap without losing sync,"depth, division",Medium
+27501,Transitions,Passerby Wipe,A crossing object reveals the next shot,Track foreground edge and use as wipe matte,"edge, direction, feather",Medium
+27502,Transitions,Subject Carry-Over,Person stays while the world changes,Keep subject mask above incoming clip,"duration, scale match",Medium
+27503,Transitions,Match Zoom,Dives into one shape and emerges from another,Align selected anchors during exponential zoom,"anchors, blur, duration",Medium
+27504,Transitions,Luma Melt,Bright areas of one shot melt into the next,Luma threshold with downward displacement,"drip, softness, invert",Easy
+27505,Transitions,Flow Morph,Shapes transform between two shots,Bidirectional flow warp plus crossfade,"duration, anchor points",Hard
+27506,Transitions,Glass Shatter 3D,Frame breaks into shards revealing the next,Voronoi pieces with 3D physics,"shards, impact point, gravity",Medium
+27507,Transitions,Page Peel,Shot curls away like paper,Cylindrical mesh bend with back face and shadow,"corner, radius, shadow",Medium
+27508,Transitions,Smart Whip Pan,Whip direction follows each shot's movement,Estimate camera motion; add directional blur,"blur, duration, override",Medium
+27509,Transitions,Ink Spread,Next shot blooms through spreading ink,Animated noise growth matte,"origin, edge color, speed",Easy
+27510,Transitions,Reflective Cube Turn,Clips rotate as faces of a glossy cube,3D cube with floor reflection,"axis, zoom out, gloss",Easy
+27511,Transitions,Pixel Sort Sweep,Pixels stretch into the next scene,Threshold-based sorting animated across cut,"angle, threshold",Medium
+27512,Transitions,Hand Cover Cut,Covering the lens switches scenes,Detect occlusion peak and align cut,"sensitivity, blend",Medium
+27513,Transitions,Liquid Chrome Wipe,Molten metal floods and clears the frame,Fluid matte with environment reflection,"direction, tint, viscosity",Hard
+27514,Transitions,Procedural Film Burn,Hot light eats through the shot,Noise-driven burn matte and glow,"color, grain, seed",Easy
+27515,Transitions,Paper Rip,Frame tears open with a rough edge,Animated torn masks with thickness and shadow,"path, roughness",Easy
+27516,Transitions,Circle Match Dive,"Pushes through an eye, wheel or lens",Track circle and expand incoming matte,"circle target, duration",Medium
+27517,Transitions,Block Rebuild,Tiles fly apart and form the next shot,Instanced tiles with staggered 3D motion,"grid, stagger, spin",Medium
+27518,Transitions,Highlight Streak Cut,Real highlights stretch to hide the cut,Extract bright areas; animate directional streak,"angle, length, tint",Easy
+27519,Transitions,Draw-to-Wipe,Your finger stroke becomes the transition,Record stroke path as animated matte,"brush, width, speed",Easy
+27520,Transitions,Sky Roll,Camera tilts to sky and lands in a new place,"Perspective roll, motion blur and sky-color blend","direction, roll, duration",Medium
+27521,Text and Captions,Word-by-Word Captions,Speech becomes timed animated captions,Speech-to-text with word timestamps,"style, words per line",Medium
+27522,Text and Captions,Keyword Punch,Important words grow and change color,Rule or user-tagged emphasis on caption words,"color, scale, keywords",Easy
+27523,Text and Captions,Speaker-Colored Captions,Each voice gets its own color,Speaker diarization linked to captions,"palette, names",Hard
+27524,Text and Captions,Karaoke Fill,Words fill with color as spoken,Mask fill driven by word timing,"colors, outline",Easy
+27525,Text and Captions,Face-Aware Captions,Captions move to avoid covering faces,Detect faces; choose free safe area,"zones, smoothing",Medium
+27526,Text and Captions,Dual-Language Captions,Original and translation shown together,"Transcribe, translate and share timing","languages, order, size",Medium
+27527,Text and Captions,Neon Draw-On,Letters light up stroke by stroke,Trim vector paths; layered glow and flicker,"color, speed, flicker",Easy
+27528,Text and Captions,Particle Assemble Title,Dust gathers into words,Sample glyph points as particle targets,"count, direction, hold",Medium
+27529,Text and Captions,Glass Title,Letters bend the footage behind them,Glyph normals drive refraction,"thickness, frost, dispersion",Medium
+27530,Text and Captions,Video-Filled Title,Second clip plays inside giant letters,Text as track matte,"clip, font, scale",Easy
+27531,Text and Captions,Extruded Chrome Title,Solid reflective 3D letters,Extrude glyphs; environment map,"depth, material, spin",Medium
+27532,Text and Captions,Auto Quote Layout,Turns a sentence into kinetic poster typography,Split phrases and fit hierarchy to grid,"theme, pace",Medium
+27533,Text and Captions,Handwriting Reveal,Script text writes itself,Animate mask along stroke paths,"pen width, speed",Medium
+27534,Text and Captions,Decode Scramble,Random characters resolve into the message,Seeded glyph cycling per letter,"charset, speed, order",Easy
+27535,Text and Captions,Elastic Variable Type,Weight and width bounce with motion,Animate variable-font axes with spring,"weight, width, bounce",Medium
+27536,Text and Captions,Odometer Counter,Numbers roll to a target,Per-digit vertical animation,"start, end, format",Easy
+27537,Text and Captions,Auto-Fit Lower Third,Name bar sizes itself to any text,Measure text and animate responsive shape,"name, title, brand color",Easy
+27538,Text and Captions,Chapter Progress Bar,Shows sections and current position,Generate segments from timeline markers,"height, colors, labels",Easy
+27539,Text and Captions,Impact Words,Comic words burst on hits,Place on audio transient or motion peak,"word list, size, shake",Easy
+27540,Text and Captions,Shatter Exit,Text breaks apart and falls,Triangulate glyphs; apply physics,"force, gravity, direction",Medium
+27541,Color and Light,Reference Look Match,Copies the color feel of any photo you own,Match luminance and color distributions; export LUT,"reference, strength",Medium
+27542,Color and Light,Shot-to-Shot Match,Evens color across clips,Compare to hero frame; solve exposure and balance,"hero clip, strength",Medium
+27543,Color and Light,Film Response Engine,"Film-like tone, grain and halation together","Tone curves, per-channel grain and highlight scatter","stock style, exposure, grain",Hard
+27544,Color and Light,Halation,Red-orange glow around bright edges,Blur thresholded highlights into red channel,"threshold, radius, tint",Easy
+27545,Color and Light,Skin-Safe Teal Orange,Strong grade without odd skin tones,Skin mask protects hue during split grade,"strength, protection",Medium
+27546,Color and Light,Day for Night,Daylight footage reads as evening,"Lower exposure, cool shadows, sky mask darkening","moon level, tint, lamps",Medium
+27547,Color and Light,Sky-Only Grade,Enrich sky without touching land,Sky segmentation controls grade,"exposure, hue, feather",Medium
+27548,Color and Light,Highlight Recovery Look,Brings back detail in bright areas,Highlight roll-off with local tone mapping,"recovery, local contrast",Medium
+27549,Color and Light,Pro Mist Diffusion,Soft glowing highlights with sharp detail,Multi-radius highlight blur blend,"density, warmth",Easy
+27550,Color and Light,Tracked Power Window,Light a face or object as it moves,Tracked soft mask drives local grade,"shape, exposure, feather",Medium
+27551,Color and Light,Tap Color Swap,Change one color such as a jacket,Select hue range plus object mask,"source, target, tolerance",Medium
+27552,Color and Light,Real-Source God Rays,Rays come from actual bright spots,Radial accumulation of thresholded highlights,"source, length, decay",Easy
+27553,Color and Light,Highlight Lens Streaks,Wide horizontal flares from lamps,Horizontal blur of bright pass,"threshold, length, tint",Easy
+27554,Color and Light,Night Neon Boost,Signs glow and streets gain mood,Saturated-highlight mask with bloom and cool shadows,"glow, saturation",Easy
+27555,Color and Light,Golden Hour Maker,Adds low warm sunlight,"Depth-aware warm light, haze and flare","sun position, warmth",Medium
+27556,Color and Light,Haze Cut,Clears washed-out landscapes,Dark-channel haze estimate and removal,"amount, color protect",Medium
+27557,Color and Light,Low-Light Rescue,Brightens dark video with less noise,Temporal denoise before tone lift,"lift, denoise",Hard
+27558,Color and Light,Three-Way Luma Split,"Independent tint for shadows, mids and highlights",Soft luma masks with color wheels,"three colors, balance",Easy
+27559,Color and Light,One-Tap White Balance,Tap something gray to fix color cast,Compute channel gains from sample,"temperature, tint",Easy
+27560,Color and Light,Gradient Map Duotone,Bold two or three color poster look,Map luminance onto editable gradient,"colors, midpoint, mix",Easy
+27561,VFX and Simulation,Flame Hands,Fire follows moving hands,Hand tracking drives fluid-style sprites and light,"size, color, wind",Hard
+27562,VFX and Simulation,Lightning Link,Arcs jump between two tracked points,Procedural branching lines with glow,"points, branches, jitter",Medium
+27563,VFX and Simulation,Dust Disintegration,Subject crumbles into drifting particles,Mask erosion spawns textured particles,"direction, speed, grain",Medium
+27564,VFX and Simulation,Liquid Frame Fill,Water level rises across the screen,2D wave surface with refraction,"level, waves, tint",Medium
+27565,VFX and Simulation,Water Reflection,Adds a rippling lake below any scene,Mirror above waterline with noise displacement,"horizon, ripple, tint",Easy
+27566,VFX and Simulation,Droplets on Lens,Rain beads and slides on the glass,Normal-mapped drops refract footage,"density, size, trails",Medium
+27567,VFX and Simulation,Frost Creep,Ice grows in from the edges,Growth matte with refraction texture,"coverage, crystal size",Easy
+27568,VFX and Simulation,Movement Smoke,Smoke curls from whatever moves,Flow vectors feed fluid simulation,"density, color, dissipation",Hard
+27569,VFX and Simulation,Cloth Banner,Clip waves like a flag,Mass-spring or sine mesh with shading,"wind, folds, pin edge",Medium
+27570,VFX and Simulation,Sticker Physics Drop,Objects fall and pile on shoulders and floor,Mask edges act as colliders,"asset, count, bounce",Hard
+27571,VFX and Simulation,Spark Portal,Spinning ring opens into another clip,Particle ring plus inner track matte,"radius, destination, spin",Medium
+27572,VFX and Simulation,Hologram Person,Subject appears as a flickering projection,"Mask, scanlines, tint and floor beam","color, flicker, opacity",Easy
+27573,VFX and Simulation,Hex Force Shield,Honeycomb barrier ripples on impact,Dome mesh with fresnel and ripple trigger,"radius, color, impact",Medium
+27574,VFX and Simulation,Landing Shockwave,Ground ring and debris on a jump landing,Pose detects landing; spawn ring and shake,"force, debris, shake",Medium
+27575,VFX and Simulation,Edge Sparks,Sparks scrape off moving outlines,Emit where motion is strong on edges,"rate, gravity, color",Medium
+27576,VFX and Simulation,Wind-Blown Leaves,Leaves tumble with depth and gusts,3D particles with curl noise,"count, wind, season color",Medium
+27577,VFX and Simulation,Underwater Scene,Dry footage looks submerged,"Depth tint, caustics, bubbles and wobble","depth, clarity, bubbles",Medium
+27578,VFX and Simulation,Living Paint Strokes,Video repaints itself with brush strokes,Oriented strokes advected by optical flow,"brush size, persistence",Hard
+27579,VFX and Simulation,Clean Cartoon Shade,Flat colors and ink lines,"Bilateral smoothing, quantization and edges","levels, line width",Medium
+27580,VFX and Simulation,Boiling Sketch,Hand-drawn lines jitter like animation,Edge extraction with stepped noise offsets,"line weight, boil rate, paper",Easy
+27581,Creator Tools,Highlight Reel Builder,Picks strong moments into a short edit,"Score motion, faces, audio and sharpness","length, pace, must-keep",Hard
+27582,Creator Tools,Filler Word Cleaner,Removes ums and repeats,Word timestamps; review list before cutting,"word list, padding",Medium
+27583,Creator Tools,Edit by Transcript,Delete a sentence to cut the video,Map text ranges to timeline ranges,"ripple mode, padding",Hard
+27584,Creator Tools,B-Roll Slot Suggester,Marks where cutaways would help,Detect topic words and long static takes,"density, clip library",Medium
+27585,Creator Tools,Voice Isolate,Reduces wind and room noise,Neural speech separation,"amount, ambience keep",Hard
+27586,Creator Tools,Alternating Punch-Ins,Hides jump cuts with changing framing,Alternate crop scale at cut points,"zoom levels, face anchor",Easy
+27587,Creator Tools,Before-After Slider,Animated comparison of two versions,Moving divider between synced layers,"direction, line, labels",Easy
+27588,Creator Tools,Auto Split Layout,Arranges several clips into a grid,Face-aware cropping into templates,"layout, gaps, audio source",Easy
+27589,Creator Tools,One-Tap Green Screen,Clean key with spill removal,Sample key color; refine edge and despill,"tolerance, softness, despill",Medium
+27590,Creator Tools,Smart Reaction Window,Picture-in-picture avoids important content,Saliency picks emptiest corner,"size, shape, smoothing",Medium
+27591,Creator Tools,Template Media Swap,Reuse a whole edit with new clips,Placeholders with fit rules and beat timing,"slots, fit mode",Medium
+27592,Creator Tools,Scene Auto-Split,Cuts a long file at shot changes,Histogram and feature difference detection,"sensitivity, min length",Easy
+27593,Creator Tools,Gyro Stabilize,Smooths handheld footage,Use motion sensor data or feature tracking,"smoothness, crop",Hard
+27594,Creator Tools,Detail Upscale,Sharper export from small footage,Super-resolution model with temporal consistency,"scale, sharpness",Hard
+27595,Creator Tools,Old Footage Restore,"Cleans scratches, dust and fading",Temporal defect repair and color recovery,"repair level, grain keep",Hard
+27596,Creator Tools,Light Flicker Fix,Removes pulsing from indoor lamps,Equalize frame brightness over time,"window, strength",Medium
+27597,Creator Tools,Multicam Audio Sync,Lines up cameras automatically,Cross-correlate audio tracks,"reference, drift fix",Medium
+27598,Creator Tools,Platform Safe Zones,Shows where app buttons would cover content,"Editable overlay presets, not exported","platform preset, opacity",Easy
+27599,Creator Tools,Cover Frame Picker,Suggests the best thumbnail frames,"Rank sharpness, open eyes and composition","count, face priority",Medium
+27600,Creator Tools,Effect Stack Recipes,Save a chain of effects as one button,"Serialize effect order, parameters and keyframes","name, exposed sliders",Easy

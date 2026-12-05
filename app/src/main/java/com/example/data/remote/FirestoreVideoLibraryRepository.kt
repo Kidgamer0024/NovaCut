@@ -88,7 +88,7 @@ class FirestoreVideoLibraryRepository(
     }
 
     fun observeIsAdmin(userId: String): Flow<Boolean> = flow {
-        val docRef = db.collection(COLLECTION_ADMINS).document(sanitizeDocumentId(userId))
+        val docRef = db.collection(COLLECTION_ADMINS).document(userId)
         emitAll(
             docRef.snapshots()
                 .map { it.exists() }
@@ -115,7 +115,7 @@ class FirestoreVideoLibraryRepository(
         if (!VideoLibraryAdminManager.verifyAdminKey(adminKey)) {
             return Result.failure(IllegalArgumentException("Invalid admin key."))
         }
-        val docRef = db.collection(COLLECTION_ADMINS).document(sanitizeDocumentId(uid))
+        val docRef = db.collection(COLLECTION_ADMINS).document(uid)
         return try {
             val payload = mapOf(
                 "userId" to uid,
@@ -138,7 +138,7 @@ class FirestoreVideoLibraryRepository(
         } catch (e: Exception) {
             return Result.failure(e)
         }
-        val docRef = db.collection(COLLECTION_ADMINS).document(sanitizeDocumentId(uid))
+        val docRef = db.collection(COLLECTION_ADMINS).document(uid)
         return try {
             docRef.delete().await()
             Result.success(Unit)

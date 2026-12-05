@@ -25,7 +25,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.EffectCatalog
 import com.example.data.ProjectRepository
+import com.example.data.Studio3DObjectStore
 import com.example.data.StudioSettingsManager
 import com.example.data.local.AppDatabase
 import com.example.data.remote.FirestoreProjectRepository
@@ -78,6 +80,8 @@ class MainActivity : ComponentActivity() {
         configureAppCheck(this, intent)
         ThemeManager.initialize(this)
         StudioSettingsManager.initialize(this)
+        Studio3DObjectStore.initialize(this)
+        EffectCatalog.preloadAsync()
         enableEdgeToEdge()
         setContent {
             val currentTheme by ThemeManager.currentTheme.collectAsStateWithLifecycle()

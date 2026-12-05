@@ -348,12 +348,21 @@ test("Admin grant: invalid key rejected, valid key accepted", async () => {
       createdAt: ts,
     })
   );
+
+  // Idempotent re-unlock for own UID (exercises allow update)
+  await assertSucceeds(
+    aliceDb.collection("admins").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      keyProof: ADMIN_KEY_PLAIN,
+      createdAt: new Date(Date.now() - 100),
+    })
+  );
 });
 
-test("Video Library: non-admin cannot add clips, admin can add and edit", async () => {
+test("Video Library: non-admin cannot add clips, admin can add, list, chunk-upload, edit, and delete", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const ts = new Date();
+  const ts = new Date(Date.now() - 1000);
 
   // Make Alice an admin
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
@@ -369,10 +378,16 @@ test("Video Library: non-admin cannot add clips, admin can add and edit", async 
     bobDb.collection("video_library").doc("clip_1").set(validClipData(BOB_UID, ts))
   );
 
-  // Admin Alice creates clip -> succeeds
+  // Admin Alice creates URL clip -> succeeds
   await assertSucceeds(
     aliceDb.collection("video_library").doc("clip_1").set(validClipData(ALICE_UID, ts))
   );
+
+  // Filtered public list query succeeds; unfiltered collection list fails
+  await assertSucceeds(
+    bobDb.collection("video_library").where("visibility", "==", "public").get()
+  );
+  await assertFails(bobDb.collection("video_library").get());
 
   // Both Alice and Bob can read public clip
   await assertSucceeds(bobDb.collection("video_library").doc("clip_1").get());
@@ -382,7 +397,7 @@ test("Video Library: non-admin cannot add clips, admin can add and edit", async 
   await assertFails(
     bobDb.collection("video_library").doc("clip_1").update({
       title: "Hacked Title",
-      updatedAt: new Date(),
+      updatedAt: new Date(Date.now() - 500),
     })
   );
 
@@ -392,11 +407,68 @@ test("Video Library: non-admin cannot add clips, admin can add and edit", async 
       title: "Updated Aerial Drone Cut",
       category: "Action",
       description: "Updated description",
-      updatedAt: new Date(),
+      updatedAt: new Date(Date.now() - 500),
     })
   );
 
-  // Admin Alice deletes clip -> succeeds
+  // Empty chunks query with visibility filter succeeds before deleting URL clip
+  await assertSucceeds(
+    aliceDb
+      .collection("video_library")
+      .doc("clip_1")
+      .collection("chunks")
+      .where("visibility", "==", "public")
+      .get()
+  );
+
+  // Admin Alice uploads a chunked clip (no videoUrl field) + chunk document
+  await assertSucceeds(
+    aliceDb
+      .collection("video_library")
+      .doc("clip_2")
+      .collection("chunks")
+      .doc("chunk_000")
+      .set({
+        index: 0,
+        dataBase64: "AAAA",
+        uploadedByUid: ALICE_UID,
+        visibility: "public",
+        createdAt: ts,
+      })
+  );
+  const chunkClip = validClipData(ALICE_UID, ts, {
+    sourceKind: "firestore_chunks",
+    chunkCount: 1,
+    fileSizeBytes: 3,
+  });
+  delete chunkClip.videoUrl;
+  await assertSucceeds(
+    aliceDb.collection("video_library").doc("clip_2").set(chunkClip)
+  );
+
+  // Signed-in Bob can list chunks using visibility filter; unfiltered fails
+  await assertSucceeds(
+    bobDb
+      .collection("video_library")
+      .doc("clip_2")
+      .collection("chunks")
+      .where("visibility", "==", "public")
+      .get()
+  );
+  await assertFails(
+    bobDb.collection("video_library").doc("clip_2").collection("chunks").get()
+  );
+
+  // Admin Alice deletes chunks & clips -> succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("video_library")
+      .doc("clip_2")
+      .collection("chunks")
+      .doc("chunk_000")
+      .delete()
+  );
+  await assertSucceeds(aliceDb.collection("video_library").doc("clip_2").delete());
   await assertSucceeds(aliceDb.collection("video_library").doc("clip_1").delete());
 });
 

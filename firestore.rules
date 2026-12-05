@@ -35,7 +35,7 @@ service cloud.firestore {
              data.keyProof is string &&
              data.keyProof.size() >= 1 &&
              data.keyProof.size() <= 128 &&
-             hashing.sha256(data.keyProof.toUtf8()) == bytes.fromBase64('waPHtvyj+FrDepjvjst521DmsKWaRCHwsP7VsxOM3+U=') &&
+             hashing.sha256(data.keyProof).toHexString().lower() == 'c1a3c7b6fca3f85ac37a98ef8ecb79db50e6b0a59a4421f0b0fed5b3138cdfe5' &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time;
     }
@@ -246,14 +246,20 @@ service cloud.firestore {
                        incoming().keys().hasAll(['userId', 'keyProof', 'createdAt']) &&
                        incoming().keys().hasOnly(['userId', 'keyProof', 'createdAt']) &&
                        isValidAdminGrant(incoming());
-      allow update: if false;
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'keyProof', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'keyProof', 'createdAt']) &&
+                       isValidAdminGrant(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['keyProof', 'createdAt']);
       allow delete: if isOwner(userId) && isValidId(userId);
     }
 
     // --- Shared Video Library ---
     match /video_library/{clipId} {
       allow get: if isSignedIn() && isValidId(clipId) && resource.data.visibility == 'public';
-      allow list: if isSignedIn();
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
       allow create: if isAdmin() &&
                        isValidId(clipId) &&
                        incoming().uploadedByUid == request.auth.uid &&
@@ -288,7 +294,7 @@ service cloud.firestore {
       // --- Binary Video Chunks Subcollection ---
       match /chunks/{chunkId} {
         allow get: if isSignedIn() && isValidId(chunkId) && resource.data.visibility == 'public';
-        allow list: if isSignedIn();
+        allow list: if isSignedIn() && resource.data.visibility == 'public';
         allow create: if isAdmin() &&
                          isValidId(chunkId) &&
                          incoming().uploadedByUid == request.auth.uid &&

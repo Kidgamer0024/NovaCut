@@ -2,7 +2,15 @@ package com.example.data
 
 import com.example.model.EffectKernel
 import com.example.model.EffectPreset
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Comprehensive library of practical, distinct video VFX, filters, lighting,
@@ -26,7 +34,7 @@ object EffectCatalog {
     )
 
     val categories: List<String> by lazy {
-        (curatedCategories + CsvEffectCatalogLoader.csvCategories).distinct()
+        (curatedCategories + CsvEffectCatalogLoader.powerEffectCategories + CsvEffectCatalogLoader.csvCategories).distinct()
     }
 
     fun accentHexForCategory(category: String): Long = when (category) {
@@ -45,15 +53,21 @@ object EffectCatalog {
         "Film & Texture", "Retro & Analog" -> 0xFFD97706
         "Motion Graphics" -> 0xFF22D3EE
         "Transitions" -> 0xFFA855F7
-        "3D & Depth" -> 0xFF818CF8
-        "Typography" -> 0xFFF43F5E
+        "3D & Depth", "Depth and 3D" -> 0xFF818CF8
+        "Typography", "Text and Captions" -> 0xFFF43F5E
         "Mask & Matte" -> 0xFF2DD4BF
         "Sci-Fi & Space" -> 0xFF60A5FA
         "Lens & Optical" -> 0xFF38BDF8
         "Compositing" -> 0xFF10E878
-        "Audio-Reactive" -> 0xFFEC4899
+        "Audio-Reactive", "Audio Reactive" -> 0xFFEC4899
         "Portrait & Subject" -> 0xFFFB7185
         "Finishing & Export Looks" -> 0xFF94A3B8
+        "AI Subject" -> 0xFF00E5FF
+        "Motion Tracking" -> 0xFF22D3EE
+        "Time and Motion" -> 0xFFD580FF
+        "Color and Light" -> 0xFFFFB020
+        "VFX and Simulation" -> 0xFF34D399
+        "Creator Tools" -> 0xFFFBBF24
         else -> 0xFF00E5FF
     }
 
@@ -1462,8 +1476,15 @@ object EffectCatalog {
         )
     }
 
+    private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val preloadStarted = AtomicBoolean(false)
+    private val _isFullCatalogLoaded = MutableStateFlow(false)
+    val isFullCatalogLoaded: StateFlow<Boolean> = _isFullCatalogLoaded.asStateFlow()
+
     val allPresets: List<EffectPreset> by lazy {
-        curatedPresets + CsvEffectCatalogLoader.loadFromResources()
+        val loaded = curatedPresets + CsvEffectCatalogLoader.loadAllFromResources()
+        _isFullCatalogLoaded.value = true
+        loaded
     }
 
     private val presetsById: Map<String, EffectPreset> by lazy {
@@ -1474,7 +1495,22 @@ object EffectCatalog {
         allPresets.groupingBy { it.category.lowercase(Locale.US) }.eachCount()
     }
 
+    fun preloadAsync() {
+        if (_isFullCatalogLoaded.value) return
+        if (preloadStarted.compareAndSet(false, true)) {
+            preloadScope.launch {
+                allPresets
+                countsByCategory
+                presetsById
+            }
+        }
+    }
+
     fun countForCategory(category: String): Int {
+        if (!_isFullCatalogLoaded.value) {
+            return if (category == "All") curatedPresets.size
+            else curatedPresets.count { it.category.equals(category, ignoreCase = true) }
+        }
         return if (category == "All") allPresets.size
         else countsByCategory[category.lowercase(Locale.US)] ?: 0
     }
@@ -1485,15 +1521,16 @@ object EffectCatalog {
         favoritesOnly: Boolean = false,
         favoriteIds: Set<String> = emptySet()
     ): List<EffectPreset> {
-        val q = query.trim().lowercase(Locale.US)
-        return allPresets.filter { preset ->
+        val sourceList = if (_isFullCatalogLoaded.value) allPresets else curatedPresets
+        val q = query.trim()
+        return sourceList.filter { preset ->
             val catOk = category == "All" || preset.category.equals(category, ignoreCase = true)
             val favOk = !favoritesOnly || favoriteIds.contains(preset.id)
             val queryOk = q.isEmpty() ||
-                preset.name.lowercase(Locale.US).contains(q) ||
-                preset.description.lowercase(Locale.US).contains(q) ||
-                preset.category.lowercase(Locale.US).contains(q) ||
-                preset.tags.any { it.contains(q) }
+                preset.name.contains(q, ignoreCase = true) ||
+                preset.description.contains(q, ignoreCase = true) ||
+                preset.category.contains(q, ignoreCase = true) ||
+                preset.tags.any { it.contains(q, ignoreCase = true) }
             catOk && favOk && queryOk
         }
     }

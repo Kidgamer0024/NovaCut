@@ -3651,8 +3651,55 @@ class MotionCutTest {
         val safeId = com.example.data.VideoLibraryDownloadStore.sanitizeClipId("clip/bad#name!123")
         assertTrue(safeId.matches(Regex("^[a-zA-Z0-9_\\-]+$")))
     }
+
+    @Test
+    fun testPower200EffectsAnd25000PresetsAnd3DStore() {
+        val all = com.example.data.EffectCatalog.allPresets
+        val powerFx = all.filter { it.id.startsWith("power_fx_") }
+        val presets25k = all.filter { it.id.startsWith("csv_preset_") }
+
+        assertEquals("Expected all 200 power effects loaded", 200, powerFx.size)
+        assertEquals("Expected all 25,000 presets loaded", 25000, presets25k.size)
+        assertTrue("Expected total presets >= 27668, got ${all.size}", all.size >= 27668)
+        assertEquals("All preset IDs must remain unique", all.size, all.map { it.id }.distinct().size)
+        assertEquals("All preset names must remain unique", all.size, all.map { it.name }.distinct().size)
+
+        val textBehind = com.example.data.EffectCatalog.findById("power_fx_27401")!!
+        assertEquals("AI Subject", textBehind.category)
+        assertEquals("Text Behind Subject", textBehind.name)
+        assertEquals("Text", textBehind.paramALabel)
+
+        val preset2401 = com.example.data.EffectCatalog.findById("csv_preset_2401")!!
+        assertEquals("Color & Grading", preset2401.category)
+        assertEquals(0xFFFFB000L, preset2401.defaultColorHex)
+
+        val aiSubjectFiltered = com.example.data.EffectCatalog.filterPresets(
+            category = "AI Subject",
+            query = "Subject"
+        )
+        assertTrue(aiSubjectFiltered.isNotEmpty())
+        assertTrue(aiSubjectFiltered.all { it.category == "AI Subject" })
+
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        com.example.data.Studio3DObjectStore.clearAll(app)
+        val cfg = com.example.model.Model3DConfig(
+            source = com.example.model.Model3DSource.EXTRUDED_TEXT,
+            extrudedText = "STUDIO 3D",
+            materialColorHex = 0xFFD580FFL,
+            metallic = 0.72f,
+            renderMode = com.example.model.RenderMode3D.WIREFRAME
+        )
+        val saved = com.example.data.Studio3DObjectStore.saveCreation(app, "Neon Logo", cfg)
+        com.example.data.Studio3DObjectStore.initialize(app, forceReload = true)
+        val reloaded = com.example.data.Studio3DObjectStore.creations.value
+        assertEquals(1, reloaded.size)
+        assertEquals(saved.id, reloaded.first().id)
+        assertEquals("Neon Logo", reloaded.first().name)
+        assertEquals("STUDIO 3D", reloaded.first().config.extrudedText)
+        assertEquals(0xFFD580FFL, reloaded.first().config.materialColorHex)
+        assertEquals(com.example.model.RenderMode3D.WIREFRAME, reloaded.first().config.renderMode)
+
+        com.example.data.Studio3DObjectStore.deleteCreation(app, saved.id)
+        assertTrue(com.example.data.Studio3DObjectStore.creations.value.isEmpty())
+    }
 }
-
-
-
-

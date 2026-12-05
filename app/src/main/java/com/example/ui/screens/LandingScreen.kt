@@ -1,8 +1,7 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,9 +26,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -43,12 +40,14 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,9 +59,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -75,6 +78,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,13 +103,19 @@ import com.example.model.FrameRate
 import com.example.ui.CloudSyncState
 import com.example.ui.EditorViewModel
 import com.example.ui.ProjectSortMode
-import androidx.compose.material.icons.filled.VideoLibrary
 import com.example.ui.components.ExportRenderDialog
-import com.example.ui.components.SettingsDialog
+import com.example.ui.components.ProfileSettingsTab
+import com.example.ui.components.Studio3DMakerTab
 import com.example.ui.components.ThemePickerDialog
 import com.example.ui.components.VideoLibrarySheet
 import com.example.ui.theme.ThemeManager
 import com.example.ui.theme.studioPalette
+
+private enum class LandingTab {
+    PROJECTS,
+    STUDIO_3D,
+    PROFILE_SETTINGS
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,59 +138,146 @@ fun LandingScreen(
     val activeThemeName by ThemeManager.activeThemeName.collectAsStateWithLifecycle()
     val palette = studioPalette()
 
-    // Dialog States
+    // Navigation & Dialog States
+    var selectedTab by rememberSaveable { mutableStateOf(LandingTab.PROJECTS) }
     var projectToRename by remember { mutableStateOf<ProjectEntity?>(null) }
     var renameInputText by remember { mutableStateOf("") }
     var projectToDelete by remember { mutableStateOf<ProjectEntity?>(null) }
     var projectIdToExport by remember { mutableStateOf<String?>(null) }
     var showNewProjectDialog by remember { mutableStateOf(false) }
     var showThemePickerDialog by remember { mutableStateOf(false) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
     var showVideoLibraryDialog by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = selectedTab != LandingTab.PROJECTS) {
+        selectedTab = LandingTab.PROJECTS
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = palette.darkBg,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showNewProjectDialog = true },
-                containerColor = palette.accentPrimary,
-                contentColor = palette.onAccentPrimary,
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("New Project", fontWeight = FontWeight.Bold) },
-                modifier = Modifier.testTag("new_project_fab")
-            )
-        }
-    ) { innerPadding ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 320.dp),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = innerPadding.calculateTopPadding() + 12.dp,
-                bottom = innerPadding.calculateBottomPadding() + 80.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("landing_projects_grid")
-        ) {
-            // 1. Studio Header & Branding
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                LandingHeader(
-                    totalProjects = allProjectsCount.size,
-                    userDisplayName = userDisplayName,
-                    userEmail = userEmail,
-                    themeName = activeThemeName,
-                    onSignOutClicked = onSignOutClicked,
-                    onSignInClicked = onSignInClicked,
-                    onThemePickerClicked = { showThemePickerDialog = true },
-                    onSettingsClicked = { showSettingsDialog = true },
-                    onVideoLibraryClicked = { showVideoLibraryDialog = true },
-                    onNewProjectClicked = { showNewProjectDialog = true }
+            if (selectedTab == LandingTab.PROJECTS) {
+                ExtendedFloatingActionButton(
+                    onClick = { showNewProjectDialog = true },
+                    containerColor = palette.accentPrimary,
+                    contentColor = palette.onAccentPrimary,
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text("New Project", fontWeight = FontWeight.Bold) },
+                    modifier = Modifier.testTag("new_project_fab")
                 )
             }
+        },
+        bottomBar = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = palette.border)
+                NavigationBar(
+                    containerColor = palette.surface,
+                    contentColor = palette.textPrimary,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.testTag("landing_bottom_navigation")
+                ) {
+                    val navColors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = palette.onAccentContainer,
+                        selectedTextColor = palette.accentPrimary,
+                        indicatorColor = palette.accentContainer,
+                        unselectedIconColor = palette.textMuted,
+                        unselectedTextColor = palette.textMuted
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == LandingTab.PROJECTS,
+                        onClick = { selectedTab = LandingTab.PROJECTS },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Movie,
+                                contentDescription = "Projects"
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Projects",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        },
+                        colors = navColors,
+                        modifier = Modifier.testTag("landing_tab_projects")
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == LandingTab.STUDIO_3D,
+                        onClick = { selectedTab = LandingTab.STUDIO_3D },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.ViewInAr,
+                                contentDescription = "3D Studio"
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "3D Studio",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        },
+                        colors = navColors,
+                        modifier = Modifier.testTag("landing_tab_3d_studio")
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == LandingTab.PROFILE_SETTINGS,
+                        onClick = { selectedTab = LandingTab.PROFILE_SETTINGS },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = "Profile & Settings"
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Profile",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        },
+                        colors = navColors,
+                        modifier = Modifier.testTag("landing_tab_profile_settings")
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Crossfade(
+            targetState = selectedTab,
+            label = "LandingTabTransition",
+            modifier = Modifier.fillMaxSize()
+        ) { activeTab ->
+            when (activeTab) {
+                LandingTab.PROJECTS -> {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 320.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = innerPadding.calculateTopPadding() + 12.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 80.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("landing_projects_grid")
+                    ) {
+                        // 1. Studio Header & Branding
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            LandingHeader(
+                                totalProjects = allProjectsCount.size,
+                                themeName = activeThemeName,
+                                onThemePickerClicked = { showThemePickerDialog = true },
+                                onVideoLibraryClicked = { showVideoLibraryDialog = true },
+                                onNewProjectClicked = { showNewProjectDialog = true }
+                            )
+                        }
 
             // 2. Search & Filter Bar
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -328,9 +425,41 @@ fun LandingScreen(
                             viewModel.selectProject(project.id)
                             projectIdToExport = project.id
                         },
-                        onDeleteRequested = {
-                            projectToDelete = project
+                            onDeleteRequested = {
+                                projectToDelete = project
+                            }
+                        )
+                    }
+                }
+                    }
+                }
+                LandingTab.STUDIO_3D -> {
+                    Studio3DMakerTab(
+                        savedProjects = allProjectsCount,
+                        contentPadding = innerPadding,
+                        onCreateProjectWith3D = { title, clip ->
+                            viewModel.createProject(title)
+                            viewModel.onAddLayerClipConfirmed(clip)
+                            onOpenProject(viewModel.currentProject.value.id)
+                        },
+                        onAdd3DToExistingProject = { projectId, clip ->
+                            viewModel.selectProject(projectId)
+                            viewModel.onAddLayerClipConfirmed(clip)
+                            onOpenProject(projectId)
                         }
+                    )
+                }
+                LandingTab.PROFILE_SETTINGS -> {
+                    ProfileSettingsTab(
+                        viewModel = viewModel,
+                        userDisplayName = userDisplayName,
+                        userEmail = userEmail,
+                        cloudSyncState = cloudSyncState,
+                        contentPadding = innerPadding,
+                        onSignOutClicked = onSignOutClicked,
+                        onSignInClicked = onSignInClicked,
+                        onOpenThemePicker = { showThemePickerDialog = true },
+                        onOpenVideoLibrary = { showVideoLibraryDialog = true }
                     )
                 }
             }
@@ -513,31 +642,12 @@ fun LandingScreen(
         )
     }
 
-    if (showSettingsDialog) {
-        SettingsDialog(
-            viewModel = viewModel,
-            onOpenThemePicker = {
-                showSettingsDialog = false
-                showThemePickerDialog = true
-            },
-            onOpenVideoLibrary = {
-                showSettingsDialog = false
-                showVideoLibraryDialog = true
-            },
-            onAddVideoToLibrary = {
-                showSettingsDialog = false
-                showVideoLibraryDialog = true
-            },
-            onDismiss = { showSettingsDialog = false }
-        )
-    }
-
     if (showVideoLibraryDialog) {
         VideoLibrarySheet(
             viewModel = viewModel,
             onDismiss = { showVideoLibraryDialog = false },
             onSignInRequested = onSignInClicked,
-            onImportClipToProject = { clip, localUri ->
+            onImportClipToProject = { _, _ ->
                 showVideoLibraryDialog = false
             }
         )
@@ -547,13 +657,8 @@ fun LandingScreen(
 @Composable
 private fun LandingHeader(
     totalProjects: Int,
-    userDisplayName: String?,
-    userEmail: String?,
     themeName: String,
-    onSignOutClicked: (() -> Unit)?,
-    onSignInClicked: (() -> Unit)?,
     onThemePickerClicked: () -> Unit,
-    onSettingsClicked: () -> Unit,
     onVideoLibraryClicked: () -> Unit,
     onNewProjectClicked: () -> Unit
 ) {
@@ -641,9 +746,7 @@ private fun LandingHeader(
                                 }
                             }
                             Text(
-                                text = userDisplayName?.takeIf { it.isNotBlank() }
-                                    ?: userEmail?.takeIf { it.isNotBlank() }
-                                    ?: "Advanced Mobile Video & Motion Studio",
+                                text = "Advanced Mobile Video & Motion Studio",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textMuted,
                                 fontSize = 11.sp,
@@ -672,67 +775,6 @@ private fun LandingHeader(
                                 tint = palette.accentPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
-                        }
-
-                        IconButton(
-                            onClick = onSettingsClicked,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-                                .background(palette.surfaceVariant)
-                                .testTag("landing_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = "Studio Settings",
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        if (onSignOutClicked != null) {
-                            IconButton(
-                                onClick = onSignOutClicked,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-                                    .background(palette.surfaceVariant)
-                                    .testTag("sign_out_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Logout,
-                                    contentDescription = "Sign Out",
-                                    tint = palette.textSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        } else if (onSignInClicked != null) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = palette.accentPrimary.copy(alpha = 0.14f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.55f)),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onSignInClicked() }
-                                    .testTag("header_sign_in_button")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = "Sign In",
-                                        color = palette.accentPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
                         }
                     }
                 }

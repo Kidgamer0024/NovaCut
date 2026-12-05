@@ -41,9 +41,10 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,10 +58,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.EffectCatalog
 import com.example.model.EffectPreset
 import com.example.model.VideoEffect
 import com.example.ui.theme.studioPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun EffectLibraryDialog(
@@ -75,6 +79,11 @@ fun EffectLibraryDialog(
     selectedClipTitle: String? = null
 ) {
     val palette = studioPalette()
+    val isFullCatalogLoaded by EffectCatalog.isFullCatalogLoaded.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        EffectCatalog.preloadAsync()
+    }
+
     val categories = EffectCatalog.categories
     val resolvedInitialCat = if (categories.contains(initialCategory)) initialCategory else "All"
     var selectedCategory by remember(resolvedInitialCat) { mutableStateOf(resolvedInitialCat) }
@@ -82,11 +91,25 @@ fun EffectLibraryDialog(
     var showAppliedOnly by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
-    val totalCount = remember { EffectCatalog.allPresets.size }
+    val totalCount = remember(isFullCatalogLoaded) {
+        EffectCatalog.countForCategory("All")
+    }
     val activeAccent = Color(EffectCatalog.accentHexForCategory(selectedCategory))
 
-    val filteredPresets by remember(selectedCategory, favoritesOnly, searchQuery, favoriteIds) {
-        derivedStateOf {
+    val filteredPresets by produceState(
+        initialValue = EffectCatalog.filterPresets(
+            category = selectedCategory,
+            query = searchQuery,
+            favoritesOnly = favoritesOnly,
+            favoriteIds = favoriteIds
+        ),
+        selectedCategory,
+        favoritesOnly,
+        searchQuery,
+        favoriteIds,
+        isFullCatalogLoaded
+    ) {
+        value = withContext(Dispatchers.Default) {
             EffectCatalog.filterPresets(
                 category = selectedCategory,
                 query = searchQuery,
@@ -226,7 +249,7 @@ fun EffectLibraryDialog(
                     divider = {}
                 ) {
                     categories.forEach { cat ->
-                        val count = remember(cat) { EffectCatalog.countForCategory(cat) }
+                        val count = remember(cat, isFullCatalogLoaded) { EffectCatalog.countForCategory(cat) }
                         val isSelected = !showAppliedOnly && cat == selectedCategory
                         val catAccent = Color(EffectCatalog.accentHexForCategory(cat))
                         Tab(
