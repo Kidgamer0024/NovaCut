@@ -307,6 +307,13 @@ fun Model3DEditorPanel(
                     .fillMaxWidth()
                     .testTag("panel_extruded_text_3d_input")
             )
+            FontPickerSection(
+                selectedFont = baseCfg.fontChoice,
+                onSelectFont = { font -> onUpdateModel3D(selectedClip.id, baseCfg.copy(fontChoice = font)) },
+                title = "3D Text Font",
+                tagPrefix = "panel_3d_font",
+                compact = true
+            )
         }
 
         // Universal Image Texture controls on ALL 3D objects

@@ -75,6 +75,7 @@ import com.example.model.NullConfig
 import com.example.model.NullMarkerStyle
 import com.example.model.Project
 import com.example.model.ProxyStatus
+import com.example.model.ShapeConfig
 import com.example.ui.theme.studioPalette
 import java.util.Locale
 
@@ -85,6 +86,7 @@ fun RigOptionsPanel(
     onLinkParent: (childId: String, parentId: String?) -> Unit,
     onUpdateNullConfig: (clipId: String, NullConfig) -> Unit,
     onUpdateCameraConfig: (clipId: String, CameraConfig) -> Unit,
+    onUpdateShapeConfig: (clipId: String, ShapeConfig) -> Unit = { _, _ -> },
     onUpdateLightConfig: (clipId: String, LightConfig) -> Unit = { _, _ -> },
     onUpdateBlendMode: (clipId: String, ClipBlendMode) -> Unit = { _, _ -> },
     onUpdateMotionBlur: (clipId: String, MotionBlurConfig) -> Unit = { _, _ -> },
@@ -397,6 +399,12 @@ fun RigOptionsPanel(
                                         },
                                         onClick = {
                                             onUpdateBlendMode(selectedClip.id, mode)
+                                            if (selectedClip.type == ClipType.LIGHT && selectedClip.lightConfig != null) {
+                                                onUpdateLightConfig(
+                                                    selectedClip.id,
+                                                    selectedClip.lightConfig.copy(blendAdd = (mode == ClipBlendMode.ADD))
+                                                )
+                                            }
                                             showBlendMenu = false
                                         },
                                         modifier = Modifier.testTag("blend_mode_option_${mode.name.lowercase()}")
@@ -939,145 +947,29 @@ fun RigOptionsPanel(
             }
         }
 
-        // Section 4: LIGHT specific customization options
+        // Section 4: SHAPE specific color, outline & geometry options
+        if (selectedClip.type == ClipType.SHAPE) {
+            val sc = selectedClip.shapeConfig ?: ShapeConfig()
+            item {
+                ShapeOptionsCard(
+                    shapeConfig = sc,
+                    blendMode = selectedClip.blendMode,
+                    onUpdateShapeConfig = { updated -> onUpdateShapeConfig(selectedClip.id, updated) },
+                    onUpdateBlendMode = { mode -> onUpdateBlendMode(selectedClip.id, mode) }
+                )
+            }
+        }
+
+        // Section 5: LIGHT specific customization options (type, color, blending, intensity, spread)
         if (selectedClip.type == ClipType.LIGHT) {
             val lc = selectedClip.lightConfig ?: LightConfig()
             item {
-                Surface(
-                    color = palette.surfaceVariant,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, palette.border),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("light_options_card")
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.Default.WbIncandescent, contentDescription = null, tint = Color(lc.colorHex), modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = "Light Source Properties",
-                                    color = palette.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                            IconButton(
-                                onClick = { onUpdateLightConfig(selectedClip.id, LightConfig()) },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.RestartAlt,
-                                    contentDescription = "Reset Light Options",
-                                    tint = palette.textSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-
-                        Text("Light Type", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(LightType.entries, key = { it.name }) { lType ->
-                                val sel = lType == lc.type
-                                Surface(
-                                    color = if (sel) palette.accentPrimary else palette.cardBg,
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, if (sel) palette.accentPrimary else palette.border),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { onUpdateLightConfig(selectedClip.id, lc.copy(type = lType)) }
-                                        .testTag("light_type_${lType.name.lowercase()}")
-                                ) {
-                                    Text(
-                                        text = lType.label,
-                                        color = if (sel) palette.onAccentPrimary else palette.textSecondary,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Light Color Swatches
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text("Light Color", color = palette.textMuted, fontSize = 10.sp, modifier = Modifier.width(68.dp))
-                            listOf(0xFFFFB020L, 0xFFFFFFFFL, 0xFF00E5FFL, 0xFFFF3366L, 0xFFA855F7L, 0xFF10B981L).forEach { col ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(col))
-                                        .border(if (lc.colorHex == col) 2.dp else 1.dp, palette.accentPrimary, CircleShape)
-                                        .clickable { onUpdateLightConfig(selectedClip.id, lc.copy(colorHex = col)) }
-                                        .testTag("light_color_${col.toString(16)}")
-                                )
-                            }
-                        }
-
-                        RigSliderRow(
-                            label = "Intensity",
-                            value = lc.intensity,
-                            range = 0.05f..2.5f,
-                            display = "${(lc.intensity * 100).toInt()}%",
-                            onValueChange = { onUpdateLightConfig(selectedClip.id, lc.copy(intensity = it)) }
-                        )
-                        RigSliderRow(
-                            label = "Radius",
-                            value = lc.radius,
-                            range = 40f..500f,
-                            display = "${lc.radius.toInt()}px",
-                            onValueChange = { onUpdateLightConfig(selectedClip.id, lc.copy(radius = it)) }
-                        )
-                        RigSliderRow(
-                            label = "Angle",
-                            value = lc.angleDegrees,
-                            range = 0f..360f,
-                            display = "${lc.angleDegrees.toInt()}°",
-                            onValueChange = { onUpdateLightConfig(selectedClip.id, lc.copy(angleDegrees = it)) }
-                        )
-                        RigSliderRow(
-                            label = "Spread",
-                            value = lc.coneSpreadDegrees,
-                            range = 15f..120f,
-                            display = "${lc.coneSpreadDegrees.toInt()}°",
-                            onValueChange = { onUpdateLightConfig(selectedClip.id, lc.copy(coneSpreadDegrees = it)) }
-                        )
-                        RigSliderRow(
-                            label = "Feather",
-                            value = lc.feather,
-                            range = 0.1f..1f,
-                            display = "${(lc.feather * 100).toInt()}%",
-                            onValueChange = { onUpdateLightConfig(selectedClip.id, lc.copy(feather = it)) }
-                        )
-
-                        RigSwitchRow("Pulsing Light", lc.pulsing) {
-                            onUpdateLightConfig(selectedClip.id, lc.copy(pulsing = it))
-                        }
-                        if (lc.pulsing) {
-                            RigSliderRow(
-                                label = "Pulse Spd",
-                                value = lc.pulseSpeed,
-                                range = 0.2f..4.0f,
-                                display = String.format(Locale.US, "%.1fx", lc.pulseSpeed),
-                                onValueChange = { onUpdateLightConfig(selectedClip.id, lc.copy(pulseSpeed = it)) }
-                            )
-                        }
-                        RigSwitchRow("Additive Glow Blend", lc.blendAdd) {
-                            onUpdateLightConfig(selectedClip.id, lc.copy(blendAdd = it))
-                        }
-                    }
-                }
+                LightOptionsCard(
+                    lightConfig = lc,
+                    blendMode = selectedClip.blendMode,
+                    onUpdateLightConfig = { updated -> onUpdateLightConfig(selectedClip.id, updated) },
+                    onUpdateBlendMode = { mode -> onUpdateBlendMode(selectedClip.id, mode) }
+                )
             }
         }
     }

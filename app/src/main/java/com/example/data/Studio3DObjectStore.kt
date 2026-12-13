@@ -8,6 +8,7 @@ import com.example.model.Model3DSource
 import com.example.model.Primitive3DShape
 import com.example.model.RenderMode3D
 import com.example.model.Studio3DSceneObject
+import com.example.model.TextFontChoice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -100,6 +101,7 @@ object Studio3DObjectStore {
         if (cfg.importedUri != null) put("importedUri", cfg.importedUri)
         if (cfg.importedFileName != null) put("importedFileName", cfg.importedFileName)
         put("extrudedText", cfg.extrudedText)
+        put("fontChoice", cfg.fontChoice.name)
         if (cfg.imageUri != null) put("imageUri", cfg.imageUri)
         put("textureMix", cfg.textureMix.toDouble())
         put("posX", cfg.posX.toDouble())
@@ -136,6 +138,9 @@ object Studio3DObjectStore {
         val renderMode = runCatching {
             RenderMode3D.valueOf(cfgJson.optString("renderMode", RenderMode3D.SHADED.name))
         }.getOrDefault(RenderMode3D.SHADED)
+        val fontChoice = runCatching {
+            TextFontChoice.valueOf(cfgJson.optString("fontChoice", TextFontChoice.MONTSERRAT.name))
+        }.getOrDefault(TextFontChoice.MONTSERRAT)
         return Model3DConfig(
             source = source,
             primitiveShape = primitive,
@@ -143,6 +148,7 @@ object Studio3DObjectStore {
             importedUri = cfgJson.optString("importedUri").takeIf { it.isNotEmpty() },
             importedFileName = cfgJson.optString("importedFileName").takeIf { it.isNotEmpty() },
             extrudedText = cfgJson.optString("extrudedText", "MOTION 3D"),
+            fontChoice = fontChoice,
             imageUri = cfgJson.optString("imageUri").takeIf { it.isNotEmpty() },
             textureMix = cfgJson.optDouble("textureMix", 0.85).toFloat(),
             posX = cfgJson.optDouble("posX", 0.0).toFloat(),

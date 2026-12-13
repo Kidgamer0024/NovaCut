@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
@@ -12,13 +16,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -80,6 +87,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,6 +170,20 @@ fun LandingScreen(
     var showThemePickerDialog by remember { mutableStateOf(false) }
     var showVideoLibraryDialog by remember { mutableStateOf(false) }
 
+    val isStudio3DLandscape = selectedTab == LandingTab.STUDIO_3D
+
+    DisposableEffect(isStudio3DLandscape, context) {
+        val activity = context.findLandingActivity()
+        activity?.requestedOrientation = if (isStudio3DLandscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
     BackHandler(enabled = selectedTab != LandingTab.PROJECTS) {
         selectedTab = LandingTab.PROJECTS
     }
@@ -188,103 +210,169 @@ fun LandingScreen(
         bottomBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 HorizontalDivider(color = palette.border)
-                NavigationBar(
-                    containerColor = palette.surface,
-                    contentColor = palette.textPrimary,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.testTag("landing_bottom_navigation")
-                ) {
-                    val navColors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = palette.onAccentContainer,
-                        selectedTextColor = palette.accentPrimary,
-                        indicatorColor = palette.accentContainer,
-                        unselectedIconColor = palette.textMuted,
-                        unselectedTextColor = palette.textMuted
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == LandingTab.PROJECTS,
-                        onClick = { selectedTab = LandingTab.PROJECTS },
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.Movie,
-                                contentDescription = strings.navProjects
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = strings.navProjects,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        colors = navColors,
-                        modifier = Modifier.testTag("landing_tab_projects")
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == LandingTab.STUDIO_3D,
-                        onClick = { selectedTab = LandingTab.STUDIO_3D },
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.ViewInAr,
-                                contentDescription = strings.navStudio3D
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = strings.navStudio3D,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        colors = navColors,
-                        modifier = Modifier.testTag("landing_tab_3d_studio")
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == LandingTab.PROFILE_SETTINGS,
-                        onClick = { selectedTab = LandingTab.PROFILE_SETTINGS },
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = strings.navProfile
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = strings.navProfile,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        colors = navColors,
-                        modifier = Modifier.testTag("landing_tab_profile_settings")
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == LandingTab.SETTINGS,
-                        onClick = { selectedTab = LandingTab.SETTINGS },
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = strings.navSettings
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = strings.navSettings,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        colors = navColors,
-                        modifier = Modifier.testTag("landing_tab_settings")
-                    )
+                if (isStudio3DLandscape) {
+                    // Compact landscape bottom navigation bar so 3D Studio keeps maximum viewport height
+                    Surface(
+                        color = palette.surface,
+                        contentColor = palette.textPrimary,
+                        tonalElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .testTag("landing_bottom_navigation")
+                    ) {
+                        val compactTabs = listOf(
+                            Triple(LandingTab.PROJECTS, Icons.Default.Movie, strings.navProjects to "landing_tab_projects"),
+                            Triple(LandingTab.STUDIO_3D, Icons.Default.ViewInAr, strings.navStudio3D to "landing_tab_3d_studio"),
+                            Triple(LandingTab.PROFILE_SETTINGS, Icons.Default.Person, strings.navProfile to "landing_tab_profile_settings"),
+                            Triple(LandingTab.SETTINGS, Icons.Default.Settings, strings.navSettings to "landing_tab_settings")
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            compactTabs.forEach { (tab, iconVec, labelAndTag) ->
+                                val (label, tag) = labelAndTag
+                                val isSelected = selectedTab == tab
+                                Surface(
+                                    color = if (isSelected) palette.accentContainer else Color.Transparent,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(40.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { selectedTab = tab }
+                                        .testTag(tag)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = iconVec,
+                                            contentDescription = label,
+                                            tint = if (isSelected) palette.onAccentContainer else palette.textMuted,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = label,
+                                            color = if (isSelected) palette.accentPrimary else palette.textMuted,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    NavigationBar(
+                        containerColor = palette.surface,
+                        contentColor = palette.textPrimary,
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.testTag("landing_bottom_navigation")
+                    ) {
+                        val navColors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = palette.onAccentContainer,
+                            selectedTextColor = palette.accentPrimary,
+                            indicatorColor = palette.accentContainer,
+                            unselectedIconColor = palette.textMuted,
+                            unselectedTextColor = palette.textMuted
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == LandingTab.PROJECTS,
+                            onClick = { selectedTab = LandingTab.PROJECTS },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Movie,
+                                    contentDescription = strings.navProjects
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = strings.navProjects,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = navColors,
+                            modifier = Modifier.testTag("landing_tab_projects")
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == LandingTab.STUDIO_3D,
+                            onClick = { selectedTab = LandingTab.STUDIO_3D },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.ViewInAr,
+                                    contentDescription = strings.navStudio3D
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = strings.navStudio3D,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = navColors,
+                            modifier = Modifier.testTag("landing_tab_3d_studio")
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == LandingTab.PROFILE_SETTINGS,
+                            onClick = { selectedTab = LandingTab.PROFILE_SETTINGS },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = strings.navProfile
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = strings.navProfile,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = navColors,
+                            modifier = Modifier.testTag("landing_tab_profile_settings")
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == LandingTab.SETTINGS,
+                            onClick = { selectedTab = LandingTab.SETTINGS },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = strings.navSettings
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = strings.navSettings,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = navColors,
+                            modifier = Modifier.testTag("landing_tab_settings")
+                        )
+                    }
                 }
             }
         }
@@ -1380,4 +1468,10 @@ private fun NewProjectDialog(
             }
         }
     )
+}
+
+private tailrec fun Context.findLandingActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findLandingActivity()
+    else -> null
 }

@@ -1,6 +1,9 @@
 package com.example.engine
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.net.Uri
 import android.util.Base64
 import com.example.model.Face3D
@@ -9,7 +12,9 @@ import com.example.model.Mesh3DData
 import com.example.model.Model3DConfig
 import com.example.model.Model3DSource
 import com.example.model.Primitive3DShape
+import com.example.model.TextFontChoice
 import com.example.model.Vec3
+import com.example.ui.components.TextStyleRegistry
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -56,9 +61,9 @@ object Mesh3DParser {
             }
             Model3DSource.EXTRUDED_TEXT -> {
                 val safeText = config.extrudedText.ifBlank { "3D" }
-                val cacheKey = "txt_${safeText}_${(evaluatedExtrusion * 20).toInt()}"
+                val cacheKey = "txt_${safeText}_${config.fontChoice.name}_${(evaluatedExtrusion * 20).toInt()}"
                 meshCache.getOrPut(cacheKey) {
-                    buildExtrudedTextMesh(safeText, evaluatedExtrusion)
+                    buildExtrudedTextMesh(safeText, evaluatedExtrusion, context, config.fontChoice)
                 }
             }
             Model3DSource.IMAGE_PLANE -> {
@@ -794,11 +799,29 @@ object Mesh3DParser {
     }
 
     /**
-     * Generates a clean extruded 3D text mesh from voxel glyph blocks,
-     * allowing real 3D rotation, depth extrusion, lighting, and wireframes.
+     * Generates a clean extruded 3D text mesh using the chosen bundled Typeface when Context
+     * is available, rasterized into merged 3D prism runs for smooth curves and low triangle count.
+     * Falls back to 3x5 voxel blocks in headless JVM unit tests.
      */
-    fun buildExtrudedTextMesh(text: String, extrusionDepth: Float): Mesh3DData {
-        val rawUpper = text.uppercase().ifBlank { "3D" }
+    fun buildExtrudedTextMesh(
+        text: String,
+        extrusionDepth: Float,
+        context: Context? = null,
+        fontChoice: TextFontChoice = TextFontChoice.MONTSERRAT
+    ): Mesh3DData {
+        val safeRaw = text.ifBlank { "3D" }
+        val hz = (0.04f + extrusionDepth * 0.24f).coerceIn(0.03f, 0.55f)
+
+        if (context != null) {
+            val typefaceMesh = runCatching {
+                buildExtrudedTextMeshFromTypeface(context, safeRaw, hz, fontChoice)
+            }.getOrNull()
+            if (typefaceMesh != null && typefaceMesh.faces.isNotEmpty()) {
+                return typefaceMesh
+            }
+        }
+
+        val rawUpper = safeRaw.uppercase()
         val maxCharsPerLine = 12
         val wrappedLines = rawUpper.lines().flatMap { paragraph ->
             val trimmed = paragraph.trim()
@@ -832,7 +855,6 @@ object Mesh3DParser {
         val faces = ArrayList<Face3D>()
         val cellW = 0.08f
         val cellH = 0.09f
-        val hz = (0.04f + extrusionDepth * 0.24f).coerceIn(0.03f, 0.55f)
         val glyphSpacing = 4.2f * cellW
         val lineSpacing = 6.8f * cellH
         val totalLines = wrappedLines.size
@@ -858,7 +880,134 @@ object Mesh3DParser {
         }
 
         if (verts.isEmpty()) return buildPrimitiveMesh(Primitive3DShape.CUBE, extrusionDepth)
-        return normalizeMesh(Mesh3DData(verts, faces, "3D Text: $rawUpper"))
+        return normalizeMesh(Mesh3DData(verts, faces, "3D Text (${fontChoice.displayName}): $rawUpper"))
+    }
+
+    private fun buildExtrudedTextMeshFromTypeface(
+        context: Context,
+        rawText: String,
+        hz: Float,
+        fontChoice: TextFontChoice
+    ): Mesh3DData? {
+        val lines = rawText.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(4)
+            .ifEmpty { listOf("3D") }
+
+        val typeface = TextStyleRegistry.androidTypeface(context, fontChoice, isBold = true)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.typeface = typeface
+            textSize = 44f
+            color = android.graphics.Color.WHITE
+            textAlign = Paint.Align.CENTER
+        }
+        val fm = paint.fontMetrics
+        val lineHeightPx = (fm.descent - fm.ascent).coerceAtLeast(24f)
+        val maxLineW = lines.maxOf { paint.measureText(it).coerceAtLeast(16f) }
+
+        val pad = 10f
+        val bmpW = (maxLineW + pad * 2f).toInt().coerceIn(32, 720)
+        val bmpH = (lineHeightPx * lines.size * 1.15f + pad * 2f).toInt().coerceIn(28, 320)
+
+        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bmp)
+            lines.forEachIndexed { idx, line ->
+                val y = pad - fm.ascent + idx * lineHeightPx * 1.15f
+                canvas.drawText(line, bmpW * 0.5f, y, paint)
+            }
+
+            // Downsample cleanly to crisp voxel grid
+            val targetCols = minOf(88, maxOf(34, bmpW / 3))
+            val aspect = bmpH.toFloat() / bmpW.toFloat().coerceAtLeast(1f)
+            val targetRows = (targetCols * aspect).toInt().coerceIn(16, 48)
+
+            val pixels = IntArray(bmpW * bmpH)
+            bmp.getPixels(pixels, 0, bmpW, 0, 0, bmpW, bmpH)
+
+            val grid = Array(targetRows) { BooleanArray(targetCols) }
+            var anyOpaque = false
+            for (r in 0 until targetRows) {
+                val py0 = (r * bmpH) / targetRows
+                val py1 = (((r + 1) * bmpH) / targetRows).coerceAtLeast(py0 + 1).coerceAtMost(bmpH)
+                for (c in 0 until targetCols) {
+                    val px0 = (c * bmpW) / targetCols
+                    val px1 = (((c + 1) * bmpW) / targetCols).coerceAtLeast(px0 + 1).coerceAtMost(bmpW)
+                    var alphaSum = 0
+                    var count = 0
+                    for (py in py0 until py1) {
+                        val rowOff = py * bmpW
+                        for (px in px0 until px1) {
+                            alphaSum += (pixels[rowOff + px] ushr 24) and 0xFF
+                            count++
+                        }
+                    }
+                    val avgAlpha = if (count > 0) alphaSum / count else 0
+                    if (avgAlpha >= 84) {
+                        grid[r][c] = true
+                        anyOpaque = true
+                    }
+                }
+            }
+            if (!anyOpaque) return null
+
+            // Greedy 2D rectangle merging (horizontal runs merged vertically)
+            val visited = Array(targetRows) { BooleanArray(targetCols) }
+            val verts = ArrayList<Vec3>()
+            val faces = ArrayList<Face3D>()
+            val step = 1.65f / targetCols.toFloat()
+            val halfW = targetCols * 0.5f
+            val halfH = targetRows * 0.5f
+
+            for (r in 0 until targetRows) {
+                var c = 0
+                while (c < targetCols) {
+                    if (!grid[r][c] || visited[r][c]) {
+                        c++
+                        continue
+                    }
+                    var endC = c
+                    while (endC + 1 < targetCols && grid[r][endC + 1] && !visited[r][endC + 1]) {
+                        endC++
+                    }
+                    var endR = r
+                    outer@ while (endR + 1 < targetRows) {
+                        val nextR = endR + 1
+                        for (k in c..endC) {
+                            if (!grid[nextR][k] || visited[nextR][k]) break@outer
+                        }
+                        endR = nextR
+                    }
+                    for (rr in r..endR) {
+                        for (cc in c..endC) {
+                            visited[rr][cc] = true
+                        }
+                    }
+                    val spanW = (endC - c + 1) * step
+                    val spanH = (endR - r + 1) * step
+                    val cx = ((c + endC + 1) * 0.5f - halfW) * step
+                    val cy = ((r + endR + 1) * 0.5f - halfH) * step
+                    appendBox(
+                        verts,
+                        faces,
+                        cx = cx,
+                        cy = cy,
+                        hx = spanW * 0.5f,
+                        hy = spanH * 0.5f,
+                        hz = hz
+                    )
+                    if (faces.size >= MAX_FACES - 24) break
+                    c = endC + 1
+                }
+                if (faces.size >= MAX_FACES - 24) break
+            }
+
+            if (verts.isEmpty() || faces.isEmpty()) return null
+            return normalizeMesh(Mesh3DData(verts, faces, "3D Text (${fontChoice.displayName}): $rawText"))
+        } finally {
+            bmp.recycle()
+        }
     }
 
     private fun buildStarMesh(extrusionDepth: Float): Mesh3DData {

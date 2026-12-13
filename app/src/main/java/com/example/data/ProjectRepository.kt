@@ -1499,15 +1499,32 @@ class ProjectRepository(
         }
     }
 
+    fun updateShapeConfig(clipId: String, shapeConfig: com.example.model.ShapeConfig) {
+        updateClip(clipId, "Customize Shape", coalesceIntervalMs = 180L) { clip ->
+            clip.copy(
+                shapeConfig = shapeConfig,
+                colorHex = shapeConfig.fillColor
+            )
+        }
+    }
+
     fun updateLightConfig(clipId: String, lightConfig: com.example.model.LightConfig) {
         updateClip(clipId, "Adjust Light", coalesceIntervalMs = 200L) { clip ->
-            clip.copy(lightConfig = lightConfig)
+            clip.copy(
+                lightConfig = lightConfig,
+                colorHex = lightConfig.colorHex
+            )
         }
     }
 
     fun updateClipBlendMode(clipId: String, blendMode: com.example.model.ClipBlendMode) {
         updateClip(clipId, "Blend Mode: ${blendMode.label}") { clip ->
-            clip.copy(blendMode = blendMode)
+            val syncedLight = if (clip.type == com.example.model.ClipType.LIGHT && clip.lightConfig != null) {
+                clip.lightConfig.copy(blendAdd = (blendMode == com.example.model.ClipBlendMode.ADD))
+            } else {
+                clip.lightConfig
+            }
+            clip.copy(blendMode = blendMode, lightConfig = syncedLight)
         }
     }
 

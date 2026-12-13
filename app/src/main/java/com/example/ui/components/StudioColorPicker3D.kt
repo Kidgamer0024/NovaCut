@@ -43,6 +43,7 @@ import com.example.ui.theme.studioPalette
 import java.util.Locale
 
 private val STUDIO_3D_COLOR_SWATCHES = listOf(
+    0xFFFFFFFFL,
     0xFF00E5FFL,
     0xFF10E878L,
     0xFFD580FFL,

@@ -79,6 +79,7 @@ import com.example.data.StudioSettingsManager
 import com.example.engine.TimelineAudioPlayer
 import com.example.model.AnimatableProperty
 import com.example.model.AspectRatio
+import com.example.model.ClipType
 import com.example.model.ColorGradingSettings
 import com.example.model.ExportResolution
 import com.example.model.TrackType
@@ -106,6 +107,7 @@ import com.example.ui.components.MusicLibrarySheet
 import com.example.ui.components.OpticalFiltersDialog
 import com.example.ui.components.ProfessionalTopWorkstationBar
 import com.example.ui.components.ProfessionalWorkspace
+import com.example.ui.components.RigOptionsPanel
 import com.example.ui.components.ScopesVisualizer
 import com.example.ui.components.SettingsDialog
 import com.example.ui.components.SplitIntoPartsDialog
@@ -207,6 +209,7 @@ fun EditorScreen(
     val isBatchExporting by viewModel.isBatchExporting.collectAsState()
     val hardwareAccelerationEnabled by viewModel.hardwareAccelerationEnabled.collectAsState()
     val previewRenderScale by viewModel.previewRenderScale.collectAsState()
+    val pipelineTelemetry by viewModel.pipelineTelemetry.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
 
     DisposableEffect(isProfessionalUi, context) {
@@ -888,6 +891,122 @@ fun EditorScreen(
                                 onOpenAdd3DModal = { showAdd3DModelDialog = true },
                                 modifier = Modifier.fillMaxSize()
                             )
+                        }
+                        EditorToolTab.INSPECTOR -> {
+                            val activeClip = selectedClip ?: resolvedTargetClip
+                            if (activeClip?.type == ClipType.TEXT) {
+                                var showLayerRig by remember(activeClip.id) { mutableStateOf(false) }
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(palette.surfaceVariant)
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            color = if (!showLayerRig) palette.accentContainer else palette.cardBg,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (!showLayerRig) palette.accentPrimary else palette.border),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { showLayerRig = false }
+                                        ) {
+                                            Box(modifier = Modifier.padding(vertical = 5.dp), contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    "Text & Fonts",
+                                                    color = if (!showLayerRig) palette.onAccentContainer else palette.textSecondary,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            color = if (showLayerRig) palette.accentContainer else palette.cardBg,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (showLayerRig) palette.accentPrimary else palette.border),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { showLayerRig = true }
+                                        ) {
+                                            Box(modifier = Modifier.padding(vertical = 5.dp), contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    "Blend & Rig",
+                                                    color = if (showLayerRig) palette.onAccentContainer else palette.textSecondary,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (!showLayerRig) {
+                                        TextEditorPanel(
+                                            selectedClip = activeClip,
+                                            onUpdateTextConfig = { cfg -> viewModel.updateClipTextConfig(cfg) },
+                                            onOpenAddTextModal = { viewModel.openAddLayerOnTab(AddLayerTab.ELEMENT) },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f)
+                                        )
+                                    } else {
+                                        RigOptionsPanel(
+                                            project = project,
+                                            selectedClip = activeClip,
+                                            onLinkParent = { cid, pid -> viewModel.linkClipToParent(cid, pid) },
+                                            onUpdateNullConfig = { cid, cfg -> viewModel.updateNullConfig(cid, cfg) },
+                                            onUpdateCameraConfig = { cid, cfg -> viewModel.updateCameraConfig(cid, cfg) },
+                                            onUpdateShapeConfig = { cid, cfg -> viewModel.updateShapeConfig(cid, cfg) },
+                                            onUpdateLightConfig = { cid, cfg -> viewModel.updateLightConfig(cid, cfg) },
+                                            onUpdateBlendMode = { cid, mode -> viewModel.updateClipBlendMode(cid, mode) },
+                                            onUpdateMotionBlur = { cid, mb -> viewModel.updateClipMotionBlur(cid, mb) },
+                                            onGenerateProxy = { cid -> viewModel.generateProxyForClip(context, cid) },
+                                            useProxies = useProxies,
+                                            onToggleUseProxies = { viewModel.toggleUseProxies() },
+                                            onOpenTransitions = { cid -> viewModel.openTransitionEditor(cid) },
+                                            onResetTransform = { cid -> viewModel.resetClipTransform(cid) },
+                                            onCreateQuickNull = { viewModel.createQuickNullClip() },
+                                            onCreateQuickCamera = { viewModel.createQuickCameraClip() },
+                                            onCreateQuickLight = { viewModel.createQuickLightClip() },
+                                            hardwareAccelerationEnabled = hardwareAccelerationEnabled,
+                                            previewRenderScale = previewRenderScale,
+                                            pipelineTelemetry = pipelineTelemetry,
+                                            onToggleHardwareAcceleration = { viewModel.toggleHardwareAcceleration() },
+                                            onSelectPreviewRenderScale = { scale -> viewModel.setPreviewRenderScale(scale) },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f)
+                                        )
+                                    }
+                                }
+                            } else {
+                                RigOptionsPanel(
+                                    project = project,
+                                    selectedClip = activeClip,
+                                    onLinkParent = { cid, pid -> viewModel.linkClipToParent(cid, pid) },
+                                    onUpdateNullConfig = { cid, cfg -> viewModel.updateNullConfig(cid, cfg) },
+                                    onUpdateCameraConfig = { cid, cfg -> viewModel.updateCameraConfig(cid, cfg) },
+                                    onUpdateShapeConfig = { cid, cfg -> viewModel.updateShapeConfig(cid, cfg) },
+                                    onUpdateLightConfig = { cid, cfg -> viewModel.updateLightConfig(cid, cfg) },
+                                    onUpdateBlendMode = { cid, mode -> viewModel.updateClipBlendMode(cid, mode) },
+                                    onUpdateMotionBlur = { cid, mb -> viewModel.updateClipMotionBlur(cid, mb) },
+                                    onGenerateProxy = { cid -> viewModel.generateProxyForClip(context, cid) },
+                                    useProxies = useProxies,
+                                    onToggleUseProxies = { viewModel.toggleUseProxies() },
+                                    onOpenTransitions = { cid -> viewModel.openTransitionEditor(cid) },
+                                    onResetTransform = { cid -> viewModel.resetClipTransform(cid) },
+                                    onCreateQuickNull = { viewModel.createQuickNullClip() },
+                                    onCreateQuickCamera = { viewModel.createQuickCameraClip() },
+                                    onCreateQuickLight = { viewModel.createQuickLightClip() },
+                                    hardwareAccelerationEnabled = hardwareAccelerationEnabled,
+                                    previewRenderScale = previewRenderScale,
+                                    pipelineTelemetry = pipelineTelemetry,
+                                    onToggleHardwareAcceleration = { viewModel.toggleHardwareAcceleration() },
+                                    onSelectPreviewRenderScale = { scale -> viewModel.setPreviewRenderScale(scale) },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
                 }

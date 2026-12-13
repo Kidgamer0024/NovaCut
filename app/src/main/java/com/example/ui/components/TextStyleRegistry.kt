@@ -215,6 +215,10 @@ object TextStyleRegistry {
     )
 
     fun fontResourceId(choice: TextFontChoice): Int? = when (choice) {
+        TextFontChoice.SYSTEM_SANS,
+        TextFontChoice.SYSTEM_SERIF,
+        TextFontChoice.SYSTEM_MONO -> null
+
         TextFontChoice.BEBAS_NEUE -> R.font.bebas_neue
         TextFontChoice.CINZEL -> R.font.cinzel
         TextFontChoice.PACIFICO -> R.font.pacifico
@@ -225,7 +229,61 @@ object TextStyleRegistry {
         TextFontChoice.MONTSERRAT -> R.font.montserrat
         TextFontChoice.RIGHTEOUS -> R.font.righteous
         TextFontChoice.PERMANENT_MARKER -> R.font.permanent_marker
-        TextFontChoice.SYSTEM_SANS, TextFontChoice.SYSTEM_SERIF, TextFontChoice.SYSTEM_MONO -> null
+
+        TextFontChoice.ROBOTO -> R.font.roboto
+        TextFontChoice.OPEN_SANS -> R.font.open_sans
+        TextFontChoice.LATO -> R.font.lato
+        TextFontChoice.POPPINS -> R.font.poppins
+        TextFontChoice.INTER -> R.font.inter
+        TextFontChoice.RALEWAY -> R.font.raleway
+        TextFontChoice.NUNITO -> R.font.nunito
+        TextFontChoice.WORK_SANS -> R.font.work_sans
+        TextFontChoice.DM_SANS -> R.font.dm_sans
+        TextFontChoice.PLUS_JAKARTA_SANS -> R.font.plus_jakarta_sans
+
+        TextFontChoice.ANTON -> R.font.anton
+        TextFontChoice.BANGERS -> R.font.bangers
+        TextFontChoice.ORBITRON -> R.font.orbitron
+        TextFontChoice.AUDIOWIDE -> R.font.audiowide
+        TextFontChoice.RUSSO_ONE -> R.font.russo_one
+        TextFontChoice.BLACK_OPS_ONE -> R.font.black_ops_one
+        TextFontChoice.BUNGEE -> R.font.bungee
+        TextFontChoice.TEKO -> R.font.teko
+        TextFontChoice.BARLOW_CONDENSED -> R.font.barlow_condensed
+        TextFontChoice.RUBIK -> R.font.rubik
+        TextFontChoice.SYNE -> R.font.syne
+        TextFontChoice.TITAN_ONE -> R.font.titan_one
+        TextFontChoice.MONOTON -> R.font.monoton
+        TextFontChoice.PRESS_START_2P -> R.font.press_start_2p
+        TextFontChoice.CHAKRA_PETCH -> R.font.chakra_petch
+        TextFontChoice.RAJDHANI -> R.font.rajdhani
+
+        TextFontChoice.MERRIWEATHER -> R.font.merriweather
+        TextFontChoice.LORA -> R.font.lora
+        TextFontChoice.PT_SERIF -> R.font.pt_serif
+        TextFontChoice.CORMORANT_GARAMOND -> R.font.cormorant_garamond
+        TextFontChoice.ABRIL_FATFACE -> R.font.abril_fatface
+        TextFontChoice.DM_SERIF_DISPLAY -> R.font.dm_serif_display
+        TextFontChoice.BITTER -> R.font.bitter
+        TextFontChoice.LIBRE_BASKERVILLE -> R.font.libre_baskerville
+        TextFontChoice.CRIMSON_TEXT -> R.font.crimson_text
+        TextFontChoice.BODONI_MODA -> R.font.bodoni_moda
+
+        TextFontChoice.FIRA_CODE -> R.font.fira_code
+        TextFontChoice.ROBOTO_MONO -> R.font.roboto_mono
+        TextFontChoice.SOURCE_CODE_PRO -> R.font.source_code_pro
+        TextFontChoice.SPACE_MONO -> R.font.space_mono
+        TextFontChoice.IBM_PLEX_MONO -> R.font.ibm_plex_mono
+
+        TextFontChoice.DANCING_SCRIPT -> R.font.dancing_script
+        TextFontChoice.LOBSTER -> R.font.lobster
+        TextFontChoice.CAVEAT -> R.font.caveat
+        TextFontChoice.GREAT_VIBES -> R.font.great_vibes
+        TextFontChoice.SATISFY -> R.font.satisfy
+        TextFontChoice.KAUSHAN_SCRIPT -> R.font.kaushan_script
+        TextFontChoice.SACRAMENTO -> R.font.sacramento
+        TextFontChoice.AMATIC_SC -> R.font.amatic_sc
+        TextFontChoice.SHADOWS_INTO_LIGHT -> R.font.shadows_into_light
     }
 
     fun composeFontFamily(choice: TextFontChoice): FontFamily {

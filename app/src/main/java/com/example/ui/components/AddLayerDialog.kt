@@ -79,6 +79,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -86,6 +88,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -121,6 +124,7 @@ import com.example.engine.AudioSynthesizerEngine
 import com.example.model.AnimatableProperty
 import com.example.model.CameraConfig
 import com.example.model.CameraMotionPreset
+import com.example.model.ClipBlendMode
 import com.example.model.ClipItem
 import com.example.model.ClipType
 import com.example.model.EasingType
@@ -660,19 +664,15 @@ fun AddLayerDialog(
 
                                         AddLayerTab.SHAPE -> {
                                             ShapeCategoryContent(
-                                                onSelectShape = { shapeType ->
+                                                onSelectShape = { customShapeConfig ->
                                                     onAddClip(
                                                         ClipItem(
-                                                            title = shapeType.label,
+                                                            title = customShapeConfig.type.label,
                                                             type = ClipType.SHAPE,
+                                                            colorHex = customShapeConfig.fillColor,
                                                             startTimeMs = currentTimeMs,
                                                             durationMs = 5000L,
-                                                            shapeConfig = ShapeConfig(
-                                                                type = shapeType,
-                                                                fillColor = 0xFFD9DEE4,
-                                                                strokeColor = 0xFF10E878,
-                                                                strokeWidth = 3f
-                                                            )
+                                                            shapeConfig = customShapeConfig
                                                         )
                                                     )
                                                     onDismiss()
@@ -2056,9 +2056,14 @@ private fun AudioCategoryContent(
 
 @Composable
 private fun ShapeCategoryContent(
-    onSelectShape: (ShapeType) -> Unit
+    onSelectShape: (ShapeConfig) -> Unit
 ) {
     val palette = studioPalette()
+    var fillColorHex by remember { mutableLongStateOf(0xFF00E5FFL) }
+    var strokeColorHex by remember { mutableLongStateOf(0xFFFFFFFFL) }
+    var strokeWidth by remember { mutableFloatStateOf(3f) }
+    var editOutlineColor by remember { mutableStateOf(false) }
+
     val shapes = remember {
         listOf(
             ShapeType.CIRCLE,
@@ -2086,56 +2091,202 @@ private fun ShapeCategoryContent(
         )
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(4),
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(10.dp)
-            .testTag("add_shape_grid"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(shapes, key = { it.name }) { shapeType ->
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = palette.cardBg,
-                border = BorderStroke(1.dp, palette.border),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.92f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onSelectShape(shapeType) }
-                    .testTag("shape_tile_${shapeType.name.lowercase()}")
+        Surface(
+            color = palette.cardBg,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("add_shape_color_bar")
+        ) {
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Canvas(modifier = Modifier.size(36.dp)) {
-                        translate(
-                            left = size.width / 2f,
-                            top = size.height / 2f
+                    Surface(
+                        color = if (!editOutlineColor) palette.accentContainer else palette.surfaceVariant,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, if (!editOutlineColor) palette.accentPrimary else palette.border),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { editOutlineColor = false }
+                            .testTag("add_shape_tab_fill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            drawVectorShapeGeometry(
-                                type = shapeType,
-                                shapeSize = size.minDimension * 0.78f,
-                                fillColor = palette.textPrimary,
-                                strokeColor = Color.Transparent,
-                                strokeWidth = 0f
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(fillColorHex))
+                                    .border(1.dp, palette.textPrimary, CircleShape)
+                            )
+                            Text(
+                                text = "Fill Color",
+                                color = if (!editOutlineColor) palette.onAccentContainer else palette.textSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = shapeType.label,
-                        color = palette.textSecondary,
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+
+                    Surface(
+                        color = if (editOutlineColor) palette.accentContainer else palette.surfaceVariant,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, if (editOutlineColor) palette.accentPrimary else palette.border),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { editOutlineColor = true }
+                            .testTag("add_shape_tab_outline")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(strokeColorHex))
+                                    .border(1.dp, palette.textPrimary, CircleShape)
+                            )
+                            Text(
+                                text = if (strokeColorHex == 0L) "Outline Off" else "Outline Color",
+                                color = if (editOutlineColor) palette.onAccentContainer else palette.textSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                if (!editOutlineColor) {
+                    Color3DPickerSection(
+                        materialColorHex = if (fillColorHex != 0L) fillColorHex else 0xFF00E5FFL,
+                        onMaterialColorChange = { fillColorHex = it },
+                        testTagPrefix = "add_shape_fill"
                     )
+                } else {
+                    Color3DPickerSection(
+                        materialColorHex = if (strokeColorHex != 0L) strokeColorHex else 0xFFFFFFFFL,
+                        onMaterialColorChange = { strokeColorHex = it },
+                        testTagPrefix = "add_shape_stroke"
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Stroke", color = palette.textSecondary, fontSize = 10.sp)
+                        Slider(
+                            value = strokeWidth,
+                            onValueChange = { strokeWidth = it },
+                            valueRange = 0f..14f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = palette.accentPrimary,
+                                activeTrackColor = palette.accentPrimary,
+                                inactiveTrackColor = palette.border
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            color = if (strokeColorHex == 0L) palette.accentContainer else palette.surfaceVariant,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, palette.border),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { strokeColorHex = if (strokeColorHex == 0L) 0xFFFFFFFFL else 0L }
+                        ) {
+                            Text(
+                                text = if (strokeColorHex == 0L) "No Stroke" else "${strokeWidth.toInt()}px",
+                                color = palette.textPrimary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .testTag("add_shape_grid"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(shapes, key = { it.name }) { shapeType ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.cardBg,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.92f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            onSelectShape(
+                                ShapeConfig(
+                                    type = shapeType,
+                                    fillColor = fillColorHex,
+                                    strokeColor = strokeColorHex,
+                                    strokeWidth = strokeWidth
+                                )
+                            )
+                        }
+                        .testTag("shape_tile_${shapeType.name.lowercase()}")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Canvas(modifier = Modifier.size(36.dp)) {
+                            translate(
+                                left = size.width / 2f,
+                                top = size.height / 2f
+                            ) {
+                                drawVectorShapeGeometry(
+                                    type = shapeType,
+                                    shapeSize = size.minDimension * 0.78f,
+                                    fillColor = Color(fillColorHex),
+                                    strokeColor = Color(strokeColorHex),
+                                    strokeWidth = strokeWidth.coerceAtMost(5f)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = shapeType.label,
+                            color = palette.textSecondary,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -2317,6 +2468,7 @@ private fun ElementCategoryContent(
                                 colorHex = 0xFFFFB020,
                                 startTimeMs = 0L,
                                 durationMs = 5000L,
+                                blendMode = ClipBlendMode.ADD,
                                 lightConfig = LightConfig()
                             )
                         )
@@ -2717,27 +2869,13 @@ private fun InlineTextCreatorPane(
                 .fillMaxWidth()
                 .testTag("inline_text_input")
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(TextFontChoice.entries) { font ->
-                val selected = font == chosenFont
-                Surface(
-                    color = if (selected) palette.accentContainer else palette.cardBg,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, if (selected) palette.accentPrimary else palette.border),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { chosenFont = font }
-                ) {
-                    Text(
-                        text = font.displayName,
-                        color = if (selected) palette.onAccentContainer else palette.textPrimary,
-                        fontFamily = TextStyleRegistry.composeFontFamily(font),
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                    )
-                }
-            }
-        }
+        FontPickerSection(
+            selectedFont = chosenFont,
+            onSelectFont = { chosenFont = it },
+            title = "Font Style",
+            tagPrefix = "inline_text_font",
+            compact = true
+        )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(TextAnimationType.entries) { anim ->
                 val selected = anim == chosenAnimation

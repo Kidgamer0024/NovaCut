@@ -75,6 +75,7 @@ import com.example.model.Model3DConfig
 import com.example.model.Model3DSource
 import com.example.model.Primitive3DShape
 import com.example.model.RenderMode3D
+import com.example.model.TextFontChoice
 import com.example.ui.theme.studioPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -95,6 +96,7 @@ fun Add3DModelDialog(
     var selectedPrimitive by remember { mutableStateOf(Primitive3DShape.CUBE) }
     var selectedLibraryModel by remember { mutableStateOf(Library3DModel.ROCKET) }
     var extrudedText by remember { mutableStateOf("NOVA 3D") }
+    var selectedFontChoice by remember { mutableStateOf(TextFontChoice.MONTSERRAT) }
     var extrusionDepth by remember { mutableFloatStateOf(0.42f) }
     var textureMix by remember { mutableFloatStateOf(0.85f) }
     var materialColorHex by remember { mutableLongStateOf(0xFF00E5FF) }
@@ -164,6 +166,7 @@ fun Add3DModelDialog(
         selectedPrimitive,
         selectedLibraryModel,
         extrudedText,
+        selectedFontChoice,
         extrusionDepth,
         textureMix,
         materialColorHex,
@@ -179,6 +182,7 @@ fun Add3DModelDialog(
             importedUri = importedUri,
             importedFileName = importedFileName,
             extrudedText = extrudedText,
+            fontChoice = selectedFontChoice,
             imageUri = imagePlaneUri,
             textureMix = textureMix,
             rotationX = 20f,
@@ -407,6 +411,14 @@ fun Add3DModelDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("extruded_text_3d_input")
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FontPickerSection(
+                            selectedFont = selectedFontChoice,
+                            onSelectFont = { selectedFontChoice = it },
+                            title = "3D Text Font",
+                            tagPrefix = "add3d_font",
+                            compact = true
                         )
                     }
 

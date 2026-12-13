@@ -124,20 +124,85 @@ data class CameraConfig(
     val motionPreset: CameraMotionPreset = CameraMotionPreset.PUSH_IN
 )
 
-enum class TextFontChoice(val displayName: String, val fontKey: String) {
-    SYSTEM_SANS("Modern Sans", "sans"),
-    SYSTEM_SERIF("Editorial Serif", "serif"),
-    SYSTEM_MONO("Studio Mono", "mono"),
-    BEBAS_NEUE("Bebas Neue", "bebas_neue"),
-    CINZEL("Cinzel Display", "cinzel"),
-    PACIFICO("Pacifico Script", "pacifico"),
-    PLAYFAIR_DISPLAY("Playfair Display", "playfair_display"),
-    SPACE_GROTESK("Space Grotesk", "space_grotesk"),
-    JETBRAINS_MONO("JetBrains Mono", "jetbrains_mono"),
-    OSWALD("Oswald Impact", "oswald"),
-    MONTSERRAT("Montserrat Pro", "montserrat"),
-    RIGHTEOUS("Righteous Retro", "righteous"),
-    PERMANENT_MARKER("Marker Brush", "permanent_marker")
+enum class TextFontChoice(
+    val displayName: String,
+    val fontKey: String,
+    val category: String = "Sans"
+) {
+    // Original 13 Fonts
+    SYSTEM_SANS("Modern Sans", "sans", "Sans"),
+    SYSTEM_SERIF("Editorial Serif", "serif", "Serif"),
+    SYSTEM_MONO("Studio Mono", "mono", "Mono"),
+    BEBAS_NEUE("Bebas Neue", "bebas_neue", "Display"),
+    CINZEL("Cinzel Display", "cinzel", "Serif"),
+    PACIFICO("Pacifico Script", "pacifico", "Script"),
+    PLAYFAIR_DISPLAY("Playfair Display", "playfair_display", "Serif"),
+    SPACE_GROTESK("Space Grotesk", "space_grotesk", "Sans"),
+    JETBRAINS_MONO("JetBrains Mono", "jetbrains_mono", "Mono"),
+    OSWALD("Oswald Impact", "oswald", "Display"),
+    MONTSERRAT("Montserrat Pro", "montserrat", "Sans"),
+    RIGHTEOUS("Righteous Retro", "righteous", "Display"),
+    PERMANENT_MARKER("Marker Brush", "permanent_marker", "Script"),
+
+    // 10 New Sans Fonts
+    ROBOTO("Roboto", "roboto", "Sans"),
+    OPEN_SANS("Open Sans", "open_sans", "Sans"),
+    LATO("Lato", "lato", "Sans"),
+    POPPINS("Poppins", "poppins", "Sans"),
+    INTER("Inter", "inter", "Sans"),
+    RALEWAY("Raleway", "raleway", "Sans"),
+    NUNITO("Nunito", "nunito", "Sans"),
+    WORK_SANS("Work Sans", "work_sans", "Sans"),
+    DM_SANS("DM Sans", "dm_sans", "Sans"),
+    PLUS_JAKARTA_SANS("Plus Jakarta", "plus_jakarta_sans", "Sans"),
+
+    // 16 New Display Fonts
+    ANTON("Anton", "anton", "Display"),
+    BANGERS("Bangers Comic", "bangers", "Display"),
+    ORBITRON("Orbitron Sci-Fi", "orbitron", "Display"),
+    AUDIOWIDE("Audiowide", "audiowide", "Display"),
+    RUSSO_ONE("Russo One", "russo_one", "Display"),
+    BLACK_OPS_ONE("Black Ops One", "black_ops_one", "Display"),
+    BUNGEE("Bungee Block", "bungee", "Display"),
+    TEKO("Teko Condensed", "teko", "Display"),
+    BARLOW_CONDENSED("Barlow Cond.", "barlow_condensed", "Display"),
+    RUBIK("Rubik", "rubik", "Display"),
+    SYNE("Syne Wide", "syne", "Display"),
+    TITAN_ONE("Titan One", "titan_one", "Display"),
+    MONOTON("Monoton Neon", "monoton", "Display"),
+    PRESS_START_2P("Press Start 2P", "press_start_2p", "Display"),
+    CHAKRA_PETCH("Chakra Petch", "chakra_petch", "Display"),
+    RAJDHANI("Rajdhani", "rajdhani", "Display"),
+
+    // 10 New Serif Fonts
+    MERRIWEATHER("Merriweather", "merriweather", "Serif"),
+    LORA("Lora", "lora", "Serif"),
+    PT_SERIF("PT Serif", "pt_serif", "Serif"),
+    CORMORANT_GARAMOND("Cormorant", "cormorant_garamond", "Serif"),
+    ABRIL_FATFACE("Abril Fatface", "abril_fatface", "Serif"),
+    DM_SERIF_DISPLAY("DM Serif", "dm_serif_display", "Serif"),
+    BITTER("Bitter", "bitter", "Serif"),
+    LIBRE_BASKERVILLE("Baskerville", "libre_baskerville", "Serif"),
+    CRIMSON_TEXT("Crimson Text", "crimson_text", "Serif"),
+    BODONI_MODA("Bodoni Moda", "bodoni_moda", "Serif"),
+
+    // 5 New Monospace Fonts
+    FIRA_CODE("Fira Code", "fira_code", "Mono"),
+    ROBOTO_MONO("Roboto Mono", "roboto_mono", "Mono"),
+    SOURCE_CODE_PRO("Source Code Pro", "source_code_pro", "Mono"),
+    SPACE_MONO("Space Mono", "space_mono", "Mono"),
+    IBM_PLEX_MONO("IBM Plex Mono", "ibm_plex_mono", "Mono"),
+
+    // 9 New Script / Handwriting Fonts
+    DANCING_SCRIPT("Dancing Script", "dancing_script", "Script"),
+    LOBSTER("Lobster", "lobster", "Script"),
+    CAVEAT("Caveat", "caveat", "Script"),
+    GREAT_VIBES("Great Vibes", "great_vibes", "Script"),
+    SATISFY("Satisfy", "satisfy", "Script"),
+    KAUSHAN_SCRIPT("Kaushan Script", "kaushan_script", "Script"),
+    SACRAMENTO("Sacramento", "sacramento", "Script"),
+    AMATIC_SC("Amatic SC", "amatic_sc", "Script"),
+    SHADOWS_INTO_LIGHT("Shadows Light", "shadows_into_light", "Script")
 }
 
 enum class TextAnimationType(val label: String) {

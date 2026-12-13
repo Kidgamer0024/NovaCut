@@ -4673,6 +4673,172 @@ class MotionCutTest {
         assertEquals("Ease In", decodedFx.motionCurve)
         assertEquals("Ping Pong", decodedFx.playbackMode)
     }
+
+    @Test
+    fun testSixtyThreeFontsRegistryAndResources() {
+        val entries = com.example.model.TextFontChoice.entries
+        assertTrue("Expected at least 63 font choices", entries.size >= 63)
+
+        val systemChoices = setOf(
+            com.example.model.TextFontChoice.SYSTEM_SANS,
+            com.example.model.TextFontChoice.SYSTEM_SERIF,
+            com.example.model.TextFontChoice.SYSTEM_MONO
+        )
+        entries.forEach { font ->
+            val resId = com.example.ui.components.TextStyleRegistry.fontResourceId(font)
+            if (font in systemChoices) {
+                assertNull(resId)
+            } else {
+                assertNotNull("Expected bundled font resource for ${font.name}", resId)
+            }
+        }
+
+        val categories = entries.map { it.category }.toSet()
+        assertTrue(categories.containsAll(listOf("Sans", "Display", "Serif", "Mono", "Script")))
+    }
+
+    @Test
+    fun test3DTextFontCodecStoreAndMeshBuilder() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        com.example.data.Studio3DObjectStore.clearAll(app)
+
+        val cfg = com.example.model.Model3DConfig(
+            source = com.example.model.Model3DSource.EXTRUDED_TEXT,
+            extrudedText = "SUPERNOVA",
+            fontChoice = com.example.model.TextFontChoice.ORBITRON,
+            extrusionDepth = 0.55f,
+            materialColorHex = 0xFFFF2E93L
+        )
+        val saved = com.example.data.Studio3DObjectStore.saveCreation(
+            context = app,
+            name = "3D Orbitron Title",
+            config = cfg
+        )
+        com.example.data.Studio3DObjectStore.initialize(app, forceReload = true)
+        val reloaded = com.example.data.Studio3DObjectStore.creations.value.firstOrNull { it.id == saved.id }
+        assertNotNull(reloaded)
+        assertEquals(com.example.model.TextFontChoice.ORBITRON, reloaded!!.config.fontChoice)
+
+        val clip = com.example.model.ClipItem(
+            id = "clip_3d_text_font",
+            trackId = "track_3d",
+            title = "3D Text",
+            type = com.example.model.ClipType.MODEL_3D,
+            durationMs = 4000L,
+            startTimeMs = 0L,
+            model3dConfig = cfg
+        )
+        val project = com.example.model.Project(
+            id = "proj_3d_font",
+            title = "3D Text Font Test",
+            tracks = listOf(
+                com.example.model.Track(
+                    id = "track_3d",
+                    name = "Overlay",
+                    type = com.example.model.TrackType.OVERLAY,
+                    clips = listOf(clip)
+                )
+            )
+        )
+        val decoded = com.example.data.local.ProjectJsonCodec.decode(
+            com.example.data.local.ProjectJsonCodec.encode(project)
+        )!!
+        assertEquals(
+            com.example.model.TextFontChoice.ORBITRON,
+            decoded.findClip("clip_3d_text_font")?.model3dConfig?.fontChoice
+        )
+
+        val mesh = com.example.engine.Mesh3DParser.getOrBuildMesh(app, cfg, cfg.extrusionDepth)
+        assertTrue(mesh.vertices.isNotEmpty())
+        assertTrue(mesh.faces.isNotEmpty())
+    }
+
+    @Test
+    fun testShapeColorCustomizationUpdateAndRoundTrip() {
+        val repo = ProjectRepository()
+        val vm = com.example.ui.EditorViewModel(repository = repo)
+
+        val shapeClip = com.example.model.ClipItem(
+            id = "shape_custom_1",
+            trackId = "",
+            title = "Custom Star",
+            type = com.example.model.ClipType.SHAPE,
+            colorHex = 0xFF00E5FF,
+            startTimeMs = 0L,
+            durationMs = 4000L,
+            shapeConfig = com.example.model.ShapeConfig(
+                type = com.example.model.ShapeType.STAR,
+                fillColor = 0xFF00E5FF,
+                strokeColor = 0xFFFFFFFF,
+                strokeWidth = 6f
+            )
+        )
+        vm.addClip(shapeClip)
+
+        val updatedShape = com.example.model.ShapeConfig(
+            type = com.example.model.ShapeType.HEXAGON,
+            fillColor = 0xFFFF2E93,
+            strokeColor = 0xFFFFD600,
+            strokeWidth = 10f,
+            cornerRadius = 18f
+        )
+        vm.updateShapeConfig("shape_custom_1", updatedShape)
+        vm.updateClipBlendMode("shape_custom_1", com.example.model.ClipBlendMode.SCREEN)
+
+        val loaded = vm.currentProject.value.findClip("shape_custom_1")!!
+        assertEquals(com.example.model.ShapeType.HEXAGON, loaded.shapeConfig?.type)
+        assertEquals(0xFFFF2E93, loaded.shapeConfig?.fillColor)
+        assertEquals(0xFFFFD600, loaded.shapeConfig?.strokeColor)
+        assertEquals(10f, loaded.shapeConfig?.strokeWidth ?: 0f, 0.01f)
+        assertEquals(0xFFFF2E93, loaded.colorHex)
+        assertEquals(com.example.model.ClipBlendMode.SCREEN, loaded.blendMode)
+
+        val decoded = com.example.data.local.ProjectJsonCodec.decode(
+            com.example.data.local.ProjectJsonCodec.encode(vm.currentProject.value)
+        )!!
+        val decodedShape = decoded.findClip("shape_custom_1")!!
+        assertEquals(0xFFFF2E93, decodedShape.shapeConfig?.fillColor)
+        assertEquals(0xFFFFD600, decodedShape.shapeConfig?.strokeColor)
+        assertEquals(com.example.model.ClipBlendMode.SCREEN, decodedShape.blendMode)
+    }
+
+    @Test
+    fun testLightTypeColorAndBlendingCustomizationRoundTrip() {
+        val repo = ProjectRepository()
+        val vm = com.example.ui.EditorViewModel(repository = repo)
+
+        vm.createQuickLightClip()
+        val lightClip = vm.currentProject.value.tracks.flatMap { it.clips }
+            .firstOrNull { it.type == com.example.model.ClipType.LIGHT }!!
+
+        assertEquals(com.example.model.ClipBlendMode.ADD, lightClip.blendMode)
+
+        val customLight = com.example.model.LightConfig(
+            type = com.example.model.LightType.LIGHT_LEAK,
+            colorHex = 0xFFD580FF,
+            intensity = 1.75f,
+            radius = 340f,
+            angleDegrees = 25f,
+            coneSpreadDegrees = 65f,
+            feather = 0.6f,
+            blendAdd = false
+        )
+        vm.updateLightConfig(lightClip.id, customLight)
+        vm.updateClipBlendMode(lightClip.id, com.example.model.ClipBlendMode.OVERLAY)
+
+        val loaded = vm.currentProject.value.findClip(lightClip.id)!!
+        assertEquals(com.example.model.LightType.LIGHT_LEAK, loaded.lightConfig?.type)
+        assertEquals(0xFFD580FF, loaded.lightConfig?.colorHex)
+        assertEquals(0xFFD580FF, loaded.colorHex)
+        assertEquals(com.example.model.ClipBlendMode.OVERLAY, loaded.blendMode)
+        assertFalse(loaded.lightConfig?.blendAdd ?: true)
+
+        val decoded = com.example.data.local.ProjectJsonCodec.decode(
+            com.example.data.local.ProjectJsonCodec.encode(vm.currentProject.value)
+        )!!
+        val decodedLight = decoded.findClip(lightClip.id)!!
+        assertEquals(com.example.model.LightType.LIGHT_LEAK, decodedLight.lightConfig?.type)
+        assertEquals(0xFFD580FF, decodedLight.lightConfig?.colorHex)
+        assertEquals(com.example.model.ClipBlendMode.OVERLAY, decodedLight.blendMode)
+    }
 }
-
-

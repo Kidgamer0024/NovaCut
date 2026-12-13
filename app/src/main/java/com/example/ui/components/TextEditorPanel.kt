@@ -249,36 +249,13 @@ fun TextEditorPanel(
             }
         }
 
-        // Bundled Google Fonts Selector
-        Text("Typography (${TextFontChoice.entries.size} Fonts)", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(TextFontChoice.entries, key = { it.name }) { font ->
-                val active = cfg.fontChoice == font
-                Surface(
-                    color = if (active) palette.accentContainer else palette.surfaceVariant,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, if (active) palette.accentPrimary else palette.border),
-                    modifier = Modifier
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onUpdateTextConfig(cfg.copy(fontChoice = font)) }
-                        .testTag("text_font_${font.fontKey}")
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = font.displayName,
-                            color = if (active) palette.onAccentContainer else palette.textSecondary,
-                            fontSize = 12.sp,
-                            fontFamily = TextStyleRegistry.composeFontFamily(font),
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                }
-            }
-        }
+        // Bundled Google Fonts Selector (63 Fonts)
+        FontPickerSection(
+            selectedFont = cfg.fontChoice,
+            onSelectFont = { font -> onUpdateTextConfig(cfg.copy(fontChoice = font)) },
+            title = "Typography",
+            tagPrefix = "text_font"
+        )
 
         // Animations Selector
         Row(

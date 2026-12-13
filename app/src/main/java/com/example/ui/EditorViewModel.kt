@@ -107,7 +107,8 @@ enum class EditorToolTab(val label: String) {
     SPEED("Speed"),
     CAMERA_TRACK("Tracker"),
     COLOR_GRADING("Color Grading"),
-    MODEL_3D("3D Studio")
+    MODEL_3D("3D Studio"),
+    INSPECTOR("Inspector")
 }
 
 enum class ProjectSortMode(val label: String) {
@@ -1332,6 +1333,11 @@ class EditorViewModel(
         syncCurrentProjectToCloud()
     }
 
+    fun updateShapeConfig(clipId: String, config: com.example.model.ShapeConfig) {
+        repository.updateShapeConfig(clipId, config)
+        syncCurrentProjectToCloud()
+    }
+
     fun updateLightConfig(clipId: String, config: com.example.model.LightConfig) {
         repository.updateLightConfig(clipId, config)
         syncCurrentProjectToCloud()
@@ -2374,6 +2380,7 @@ class EditorViewModel(
             colorHex = 0xFFFFB020,
             startTimeMs = start,
             durationMs = dur,
+            blendMode = ClipBlendMode.ADD,
             lightConfig = com.example.model.LightConfig()
         )
         addClip(lightClip)

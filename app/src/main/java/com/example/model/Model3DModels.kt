@@ -86,6 +86,7 @@ data class Model3DConfig(
     val importedUri: String? = null,
     val importedFileName: String? = null,
     val extrudedText: String = "MOTION 3D",
+    val fontChoice: TextFontChoice = TextFontChoice.MONTSERRAT,
     val imageUri: String? = null,
     val textureMix: Float = 0.85f,
     val posX: Float = 0f,

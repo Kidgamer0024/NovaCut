@@ -351,6 +351,7 @@ object ProjectJsonCodec {
                 if (m3.importedUri != null) put("importedUri", m3.importedUri)
                 if (m3.importedFileName != null) put("importedFileName", m3.importedFileName)
                 put("extrudedText", m3.extrudedText)
+                put("fontChoice", m3.fontChoice.name)
                 if (m3.imageUri != null) put("imageUri", m3.imageUri)
                 put("textureMix", m3.textureMix.toDouble())
                 put("posX", m3.posX.toDouble())
@@ -613,6 +614,7 @@ object ProjectJsonCodec {
                 importedUri = m3.optString("importedUri").ifBlank { null },
                 importedFileName = m3.optString("importedFileName").ifBlank { null },
                 extrudedText = m3.optString("extrudedText", "MOTION 3D"),
+                fontChoice = safeEnum(m3.optString("fontChoice"), TextFontChoice.MONTSERRAT),
                 imageUri = m3.optString("imageUri").ifBlank { null },
                 textureMix = m3.optDouble("textureMix", 0.85).toFloat(),
                 posX = m3.optDouble("posX", 0.0).toFloat(),

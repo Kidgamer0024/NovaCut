@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -80,9 +82,14 @@ import androidx.compose.ui.unit.sp
 import com.example.data.EffectCatalog
 import com.example.engine.KeyframeEvaluator
 import com.example.model.AnimatableProperty
+import com.example.model.ClipBlendMode
 import com.example.model.ClipItem
+import com.example.model.ClipType
 import com.example.model.ColorGradingSettings
+import com.example.model.LightConfig
 import com.example.model.Project
+import com.example.model.ShapeConfig
+import com.example.model.TextConfig
 import com.example.model.TransformState
 import com.example.ui.EditorToolTab
 import com.example.ui.EditorViewModel
@@ -380,7 +387,14 @@ internal fun ProfessionalInspectorCard(
                                 onToggleFlipX = { viewModel.toggleClipFlip(horizontal = true) },
                                 onToggleFlipY = { viewModel.toggleClipFlip(horizontal = false) },
                                 onToggleKeyframe = { viewModel.toggleMoveKeyframe() },
-                                onOpenFullPad = { showFullTransformPad = true }
+                                onOpenFullPad = { showFullTransformPad = true },
+                                onUpdateShapeConfig = { clipId, cfg -> viewModel.updateShapeConfig(clipId, cfg) },
+                                onUpdateLightConfig = { clipId, cfg -> viewModel.updateLightConfig(clipId, cfg) },
+                                onUpdateBlendMode = { clipId, mode -> viewModel.updateClipBlendMode(clipId, mode) },
+                                onUpdateTextConfig = { clipId, cfg ->
+                                    viewModel.selectClip(clipId)
+                                    viewModel.updateClipTextConfig(cfg)
+                                }
                             )
                         }
                     }
@@ -516,7 +530,11 @@ private fun ProQuickTransformTab(
     onToggleFlipX: () -> Unit,
     onToggleFlipY: () -> Unit,
     onToggleKeyframe: () -> Unit,
-    onOpenFullPad: () -> Unit
+    onOpenFullPad: () -> Unit,
+    onUpdateShapeConfig: (String, ShapeConfig) -> Unit = { _, _ -> },
+    onUpdateLightConfig: (String, LightConfig) -> Unit = { _, _ -> },
+    onUpdateBlendMode: (String, ClipBlendMode) -> Unit = { _, _ -> },
+    onUpdateTextConfig: (String, TextConfig) -> Unit = { _, _ -> }
 ) {
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
@@ -770,6 +788,107 @@ private fun ProQuickTransformTab(
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
             )
+        }
+
+        // Contextual Layer Customization (Shape Colors, Light Type/Color/Blending, Text Fonts, Blend Mode)
+        when (targetClip.type) {
+            ClipType.SHAPE -> {
+                val sc = targetClip.shapeConfig ?: ShapeConfig()
+                ShapeOptionsCard(
+                    shapeConfig = sc,
+                    blendMode = targetClip.blendMode,
+                    onUpdateShapeConfig = { updated -> onUpdateShapeConfig(targetClip.id, updated) },
+                    onUpdateBlendMode = { mode -> onUpdateBlendMode(targetClip.id, mode) }
+                )
+            }
+            ClipType.LIGHT -> {
+                val lc = targetClip.lightConfig ?: LightConfig()
+                LightOptionsCard(
+                    lightConfig = lc,
+                    blendMode = targetClip.blendMode,
+                    onUpdateLightConfig = { updated -> onUpdateLightConfig(targetClip.id, updated) },
+                    onUpdateBlendMode = { mode -> onUpdateBlendMode(targetClip.id, mode) }
+                )
+            }
+            ClipType.TEXT -> {
+                val tc = targetClip.textConfig ?: TextConfig()
+                Surface(
+                    color = palette.surfaceVariant,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(strokeWidth, palette.border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pro_text_options_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Typography & Style",
+                            color = palette.textPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedTextField(
+                            value = tc.text,
+                            onValueChange = { onUpdateTextConfig(targetClip.id, tc.copy(text = it)) },
+                            label = { Text("Caption Text", fontSize = 10.sp) },
+                            singleLine = false,
+                            maxLines = 3,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pro_text_input")
+                        )
+                        FontPickerSection(
+                            selectedFont = tc.fontChoice,
+                            onSelectFont = { font -> onUpdateTextConfig(targetClip.id, tc.copy(fontChoice = font)) },
+                            title = "Font",
+                            tagPrefix = "pro_text_font",
+                            compact = true
+                        )
+                        Color3DPickerSection(
+                            materialColorHex = tc.textColor,
+                            onMaterialColorChange = { onUpdateTextConfig(targetClip.id, tc.copy(textColor = it)) },
+                            testTagPrefix = "pro_text_color"
+                        )
+                    }
+                }
+            }
+            else -> {
+                if (targetClip.type != ClipType.AUDIO && targetClip.type != ClipType.CAMERA && targetClip.type != ClipType.NULL_OBJECT) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            text = "Blending Mode",
+                            color = palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            items(ClipBlendMode.entries, key = { it.name }) { mode ->
+                                val active = mode == targetClip.blendMode
+                                Surface(
+                                    color = if (active) palette.accentContainer else palette.cardBg,
+                                    shape = uiConfig.chipShape,
+                                    border = BorderStroke(strokeWidth, if (active) palette.accentPrimary else palette.border),
+                                    modifier = Modifier
+                                        .clip(uiConfig.chipShape)
+                                        .clickable { onUpdateBlendMode(targetClip.id, mode) }
+                                        .testTag("pro_clip_blend_${mode.name.lowercase()}")
+                                ) {
+                                    Text(
+                                        text = mode.label,
+                                        color = if (active) palette.onAccentContainer else palette.textSecondary,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

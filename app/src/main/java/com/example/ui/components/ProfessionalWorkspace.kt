@@ -577,9 +577,18 @@ fun ProfessionalWorkspace(
                         viewModel.openEffectLibraryCategory("All")
                     },
                     onElementClick = { viewModel.openAddLayerOnTab(AddLayerTab.ELEMENT) },
-                    onNullClick = { viewModel.createQuickNullClip() },
-                    onLightClick = { viewModel.createQuickLightClip() },
-                    onCameraClick = { viewModel.createQuickCameraClip() },
+                    onNullClick = {
+                        viewModel.createQuickNullClip()
+                        openInspectorSection(ProInspectorSection.TRANSFORM)
+                    },
+                    onLightClick = {
+                        viewModel.createQuickLightClip()
+                        openInspectorSection(ProInspectorSection.TRANSFORM)
+                    },
+                    onCameraClick = {
+                        viewModel.createQuickCameraClip()
+                        openInspectorSection(ProInspectorSection.TRANSFORM)
+                    },
                     onRemoveBg = { viewModel.applyQuickRemoveBg(context) },
                     onAutoCaptions = { viewModel.autoCaptionFromAudioTracks(context = context) },
                     onOpenUpscale = { viewModel.setShowUpscaleDialog(true) },
