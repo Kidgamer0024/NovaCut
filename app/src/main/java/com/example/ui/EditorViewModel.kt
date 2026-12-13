@@ -16,7 +16,10 @@ import com.example.data.VideoLibraryDownloadStore
 import com.example.data.local.ProjectEntity
 import com.example.data.remote.FirestoreProjectRepository
 import com.example.data.remote.FirestoreVideoLibraryRepository
+import com.example.data.remote.NewgroundsAudioClient
+import com.example.data.remote.NewgroundsTrack
 import com.example.engine.AiVideoToolsManager
+import com.example.engine.AudioExtractor
 import com.example.engine.AudioSynthesizerEngine
 import com.example.engine.AutoBackgroundRemover
 import com.example.engine.CameraTracker
@@ -42,6 +45,10 @@ import com.example.model.EffectType
 import com.example.model.ExportPreset
 import com.example.model.ExportResolution
 import com.example.model.FrameRate
+import com.example.model.Keyframe
+import com.example.model.Keyframe3DEntry
+import com.example.model.KeyframeTrack
+import com.example.model.LibraryMediaKind
 import com.example.model.MarketplaceCategory
 import com.example.model.MarketplaceItem
 import com.example.model.MaskConfig
@@ -371,12 +378,28 @@ class EditorViewModel(
     private val _showUpscaleDialog = MutableStateFlow(false)
     val showUpscaleDialog: StateFlow<Boolean> = _showUpscaleDialog.asStateFlow()
 
-    // AI Studio Modal State
-    private val _showAiStudioModal = MutableStateFlow(false)
-    val showAiStudioModal: StateFlow<Boolean> = _showAiStudioModal.asStateFlow()
+    private val _showFiltersDialog = MutableStateFlow(false)
+    val showFiltersDialog: StateFlow<Boolean> = _showFiltersDialog.asStateFlow()
 
-    private val _aiStudioInitialTab = MutableStateFlow(0)
-    val aiStudioInitialTab: StateFlow<Int> = _aiStudioInitialTab.asStateFlow()
+    private val newgroundsClient = NewgroundsAudioClient()
+    private val _newgroundsTracks = MutableStateFlow<List<NewgroundsTrack>>(emptyList())
+    val newgroundsTracks: StateFlow<List<NewgroundsTrack>> = _newgroundsTracks.asStateFlow()
+
+    private val _isNewgroundsLoading = MutableStateFlow(false)
+    val isNewgroundsLoading: StateFlow<Boolean> = _isNewgroundsLoading.asStateFlow()
+
+    private val _newgroundsError = MutableStateFlow<String?>(null)
+    val newgroundsError: StateFlow<String?> = _newgroundsError.asStateFlow()
+
+    private val _newgroundsDownloadingProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val newgroundsDownloadingProgress: StateFlow<Map<String, Float>> = _newgroundsDownloadingProgress.asStateFlow()
+
+    private val _downloadedNewgroundsUris = MutableStateFlow<Map<String, String>>(emptyMap())
+    val downloadedNewgroundsUris: StateFlow<Map<String, String>> = _downloadedNewgroundsUris.asStateFlow()
+
+    // AI Colorize Dialog State
+    private val _showAiColorizeDialog = MutableStateFlow(false)
+    val showAiColorizeDialog: StateFlow<Boolean> = _showAiColorizeDialog.asStateFlow()
 
     private val _isAiProcessing = MutableStateFlow(false)
     val isAiProcessing: StateFlow<Boolean> = _isAiProcessing.asStateFlow()
@@ -1180,6 +1203,24 @@ class EditorViewModel(
         repository.setSkewValues(clipId, playbackEngine.currentTimeMs.value, skewX, skewY)
     }
 
+    fun setClipOpacity(opacity: Float) {
+        updatePropertyValue(AnimatableProperty.OPACITY, opacity.coerceIn(0f, 1f))
+    }
+
+    fun toggleClipFlip(horizontal: Boolean) {
+        val clipId = resolveTargetClipId() ?: return
+        _selectedClipId.value = clipId
+        val next = repository.toggleClipFlip(clipId, horizontal)
+        if (next != null) {
+            _undoToastMessage.value = if (horizontal) {
+                if (next) "Flipped horizontally" else "Restored horizontal orientation"
+            } else {
+                if (next) "Flipped vertically" else "Restored vertical orientation"
+            }
+            syncCurrentProjectToCloud()
+        }
+    }
+
     fun adjustSkewDelta(deltaSkewX: Float, deltaSkewY: Float) {
         val clipId = resolveTargetClipId() ?: return
         _selectedClipId.value = clipId
@@ -1407,6 +1448,40 @@ class EditorViewModel(
         repository.updateClip(clipId, "Remove Effect") { clip ->
             clip.copy(effects = clip.effects.filter { it.id != effectId })
         }
+    }
+
+    fun moveEffectWindow(effectId: String, startOffsetMs: Long, durationMs: Long?) {
+        val clipId = _selectedClipId.value ?: resolveTargetClipId() ?: return
+        repository.moveEffectWindow(clipId, effectId, startOffsetMs, durationMs)
+        syncCurrentProjectToCloud()
+    }
+
+    fun reorderEffect(effectId: String, moveUp: Boolean) {
+        val clipId = _selectedClipId.value ?: resolveTargetClipId() ?: return
+        if (repository.reorderEffect(clipId, effectId, moveUp)) {
+            syncCurrentProjectToCloud()
+        }
+    }
+
+    fun moveClipTimingFromOptions(clipId: String, startTimeMs: Long, durationMs: Long) {
+        repository.moveClipTiming(clipId, startTimeMs, durationMs)
+        playbackEngine.setDuration(currentProject.value.durationMs)
+        syncCurrentProjectToCloud()
+    }
+
+    fun setShowFiltersDialog(show: Boolean) {
+        _showFiltersDialog.value = show
+    }
+
+    fun applyOpticalFilterPreset(settings: ColorGradingSettings, presetLabel: String) {
+        val clipId = _selectedClipId.value
+        repository.applyColorFilterSettings(clipId, settings, presetLabel)
+        _undoToastMessage.value = if (clipId != null) {
+            "Filter '$presetLabel' applied to clip"
+        } else {
+            "Master Filter '$presetLabel' applied"
+        }
+        syncCurrentProjectToCloud()
     }
 
     fun updateClipModel3D(clipId: String, updatedConfig: Model3DConfig, actionDescription: String? = "Edit 3D Model") {
@@ -1895,20 +1970,12 @@ class EditorViewModel(
     }
 
     // --- AI VIDEO TOOLS ACTIONS ---
-    fun setShowAiStudioModal(show: Boolean) {
-        if (show) {
-            _aiStudioInitialTab.value = 0
-        }
-        _showAiStudioModal.value = show
+    fun setShowAiColorizeDialog(show: Boolean) {
+        _showAiColorizeDialog.value = show
         if (!show) {
             _aiStatusMessage.value = null
             _aiSuccessFeedback.value = null
         }
-    }
-
-    fun openAiStudioAtTab(tabIndex: Int) {
-        _aiStudioInitialTab.value = tabIndex.coerceIn(0, 2)
-        _showAiStudioModal.value = true
     }
 
     fun applyAiCutout(
@@ -2004,10 +2071,12 @@ class EditorViewModel(
             var frameBmp: Bitmap? = null
             try {
                 frameBmp = extractClipFrameBitmap(context, targetClip)
+                val activeLanguage = StudioSettingsManager.settings.value.appLanguage.displayName
                 val captions = aiToolsManager.generateKineticCaptions(
                     sceneDescription = sceneDescription,
                     styleTheme = styleTheme,
-                    frameBitmap = frameBmp
+                    frameBitmap = frameBmp,
+                    languageName = activeLanguage
                 )
                 repository.addCaptionsToProject(captions, baseTimeMs = playbackEngine.currentTimeMs.value)
                 _aiSuccessFeedback.value = "Inserted ${captions.size} Gemini AI animated captions"
@@ -2178,6 +2247,59 @@ class EditorViewModel(
         } else {
             _undoToastMessage.value = "'$trackName' is already the bottom track"
         }
+    }
+
+    fun renameTrack(trackId: String, newName: String) {
+        if (repository.renameTrack(trackId, newName)) {
+            _undoToastMessage.value = "Renamed layer to '${newName.trim()}'"
+            syncCurrentProjectToCloud()
+        }
+    }
+
+    fun deleteTrack(trackId: String) {
+        val proj = currentProject.value
+        val track = proj.tracks.find { it.id == trackId } ?: return
+        val removedClipIds = track.clips.map { it.id }.toSet()
+        if (!repository.deleteTrack(trackId)) {
+            _undoToastMessage.value = "Cannot remove the only remaining layer"
+            return
+        }
+        if (_selectedClipId.value in removedClipIds) {
+            _selectedClipId.value = null
+        }
+        playbackEngine.setDuration(currentProject.value.durationMs)
+        _undoToastMessage.value = "Removed layer '${track.name}'"
+        syncCurrentProjectToCloud()
+    }
+
+    fun toggleTrackVisibility(trackId: String) {
+        val track = currentProject.value.tracks.find { it.id == trackId } ?: return
+        val nextVisible = repository.toggleTrackVisibility(trackId)
+        _undoToastMessage.value = if (nextVisible) "Shown '${track.name}'" else "Hidden '${track.name}'"
+        syncCurrentProjectToCloud()
+    }
+
+    fun setProjectResolution(resolution: ExportResolution) {
+        val cur = currentProject.value
+        if (cur.resolution == resolution) return
+        repository.updateCurrentProject(
+            cur.copy(resolution = resolution),
+            "Set Resolution ${resolution.label}"
+        )
+        _undoToastMessage.value = "Output resolution: ${resolution.label}"
+        syncCurrentProjectToCloud()
+    }
+
+    fun setProjectFrameRate(frameRate: FrameRate) {
+        val cur = currentProject.value
+        if (cur.frameRate == frameRate) return
+        repository.updateCurrentProject(
+            cur.copy(frameRate = frameRate),
+            "Set FPS ${frameRate.fps}"
+        )
+        playbackEngine.setTargetFps(frameRate.fps.coerceIn(24, 120))
+        _undoToastMessage.value = "Timeline frame rate: ${frameRate.fps} FPS"
+        syncCurrentProjectToCloud()
     }
 
     // --- NULL OBJECT, CAMERA & PARENTING RIG ACTIONS ---
@@ -2451,48 +2573,40 @@ class EditorViewModel(
     }
 
     fun autoCaptionFromAudioTracks(styleTheme: String = "Bold Highlight", context: Context? = null) {
-        val proj = currentProject.value
-        val audioTracksClips = proj.tracks
-            .filter { it.type == TrackType.AUDIO }
-            .flatMap { it.clips }
-        val audibleVideoClips = proj.tracks
-            .filter { it.type == TrackType.MAIN_VIDEO || it.type == TrackType.OVERLAY }
-            .flatMap { it.clips }
-            .filter { it.volume > 0.05f }
-
-        val combinedAudio = (audioTracksClips + audibleVideoClips)
-            .sortedBy { it.startTimeMs }
-
-        val sceneSummary = if (combinedAudio.isNotEmpty()) {
-            combinedAudio.joinToString("; ") { clip ->
-                val sec = String.format(java.util.Locale.US, "%.1fs", clip.durationMs / 1000f)
-                val peaks = clip.waveformSamples.count { it > 0.6f }
-                "${clip.title} ($sec, $peaks vocal/beat peaks)"
-            }
-        } else {
-            selectedClipId.value?.let { proj.findClip(it)?.title } ?: proj.title
+        val appCtx = context?.applicationContext
+        if (appCtx == null) {
+            val msg = "Unable to access device audio context for Auto Captions."
+            _aiStatusMessage.value = msg
+            _undoToastMessage.value = msg
+            return
         }
-        val baseStartMs = combinedAudio.firstOrNull()?.startTimeMs ?: playbackEngine.currentTimeMs.value
-        val visualClip = resolveTargetClipId()?.let { proj.findClip(it) }
-            ?: audibleVideoClips.firstOrNull()
+        val proj = currentProject.value
+        val activeLanguage = StudioSettingsManager.settings.value.appLanguage.displayName
+        val preferredId = resolveTargetClipId()
 
         viewModelScope.launch {
             _isAiProcessing.value = true
             _aiSuccessFeedback.value = null
-            _aiStatusMessage.value = "Synthesizing Gemini captions for ${combinedAudio.size.coerceAtLeast(1)} audio track(s)..."
-            var frameBmp: Bitmap? = null
+            _aiStatusMessage.value = "Decoding audio stream & listening in $activeLanguage with Gemini..."
             try {
-                frameBmp = extractClipFrameBitmap(context, visualClip)
-                val captions = aiToolsManager.generateKineticCaptions(
-                    sceneDescription = sceneSummary,
-                    styleTheme = styleTheme,
-                    frameBitmap = frameBmp
+                val extracted = AudioExtractor.extractProjectAudioForAi(
+                    context = appCtx,
+                    project = proj,
+                    preferredClipId = preferredId
                 )
-                repository.addCaptionsToProject(captions, baseTimeMs = baseStartMs)
+                _aiStatusMessage.value = "Transcribing '${extracted.sourceLabel}' in $activeLanguage..."
+                val captions = aiToolsManager.generateKineticCaptionsFromAudio(
+                    audioBytes = extracted.bytes,
+                    mimeType = extracted.mimeType,
+                    styleTheme = styleTheme,
+                    languageName = activeLanguage,
+                    clipTitleHint = extracted.sourceLabel
+                )
+                repository.addCaptionsToProject(captions, baseTimeMs = extracted.clipStartTimeMs)
                 playbackEngine.setDuration(currentProject.value.durationMs)
-                _aiSuccessFeedback.value = "Auto-captioned ${captions.size} lines with Gemini"
+                _aiSuccessFeedback.value = "Transcribed ${captions.size} captions ($activeLanguage) from '${extracted.sourceLabel}'"
                 _aiStatusMessage.value = null
-                _undoToastMessage.value = "Generated ${captions.size} Gemini captions"
+                _undoToastMessage.value = "Auto-captioned ${captions.size} lines from audio"
                 syncCurrentProjectToCloud()
             } catch (e: CancellationException) {
                 throw e
@@ -2501,7 +2615,6 @@ class EditorViewModel(
                 _aiStatusMessage.value = msg
                 _undoToastMessage.value = msg
             } finally {
-                if (frameBmp != null && !frameBmp.isRecycled) frameBmp.recycle()
                 _isAiProcessing.value = false
             }
         }
@@ -2913,15 +3026,181 @@ class EditorViewModel(
         clip: VideoLibraryClip,
         localUri: Uri
     ) {
-        val clipDuration = clip.durationMs.takeIf { it > 0L }?.coerceIn(1000L, 120_000L) ?: 5000L
-        val editorClip = ClipItem(
-            title = clip.title,
-            type = com.example.model.ClipType.VIDEO_SAMPLE,
-            mediaUri = localUri.toString(),
-            startTimeMs = playbackEngine.currentTimeMs.value,
-            durationMs = clipDuration
-        )
+        val clipDuration = clip.durationMs.takeIf { it > 0L }?.coerceIn(1000L, 600_000L) ?: 5000L
+        val editorClip = when (clip.mediaKind) {
+            LibraryMediaKind.AUDIO -> ClipItem(
+                title = clip.title,
+                type = com.example.model.ClipType.AUDIO,
+                mediaUri = localUri.toString(),
+                colorHex = 0xFF00BFA5L,
+                startTimeMs = playbackEngine.currentTimeMs.value,
+                durationMs = clipDuration,
+                volume = 0.95f
+            )
+            LibraryMediaKind.PHOTO -> ClipItem(
+                title = clip.title,
+                type = com.example.model.ClipType.VIDEO_SAMPLE,
+                mediaUri = localUri.toString(),
+                colorHex = 0x00000000L,
+                startTimeMs = playbackEngine.currentTimeMs.value,
+                durationMs = 5000L
+            )
+            LibraryMediaKind.VIDEO -> ClipItem(
+                title = clip.title,
+                type = com.example.model.ClipType.VIDEO_SAMPLE,
+                mediaUri = localUri.toString(),
+                startTimeMs = playbackEngine.currentTimeMs.value,
+                durationMs = clipDuration.coerceAtMost(120_000L)
+            )
+        }
         onAddLayerClipConfirmed(editorClip)
+    }
+
+    fun searchNewgroundsAudio(query: String = "") {
+        if (_isNewgroundsLoading.value) return
+        viewModelScope.launch {
+            _isNewgroundsLoading.value = true
+            _newgroundsError.value = null
+            val res = newgroundsClient.browseOrSearch(query)
+            _isNewgroundsLoading.value = false
+            res.onSuccess { list ->
+                _newgroundsTracks.value = list
+                if (list.isEmpty()) {
+                    _newgroundsError.value = if (query.isBlank()) {
+                        "No tracks found on Newgrounds Audio Portal right now."
+                    } else {
+                        "No Newgrounds tracks matched \"$query\"."
+                    }
+                }
+            }.onFailure { err ->
+                _newgroundsError.value = err.message ?: "Failed to load Newgrounds Audio Portal."
+            }
+        }
+    }
+
+    fun previewNewgroundsTrack(context: Context, track: NewgroundsTrack) {
+        val previewId = "ng_${track.id}"
+        if (audioSynthesizerEngine.isPlayingPreview.value &&
+            audioSynthesizerEngine.currentTrackId.value == previewId
+        ) {
+            audioSynthesizerEngine.stop()
+            return
+        }
+        viewModelScope.launch {
+            val localUri = _downloadedNewgroundsUris.value[track.id]
+            val targetUrl = localUri ?: track.audioUrl ?: newgroundsClient.resolveAudioStreamUrl(track.listenUrl).getOrElse { err ->
+                _newgroundsError.value = err.message ?: "Could not preview '${track.title}'."
+                _undoToastMessage.value = "Newgrounds preview failed"
+                return@launch
+            }
+            if (localUri == null && track.audioUrl == null) {
+                _newgroundsTracks.value = _newgroundsTracks.value.map {
+                    if (it.id == track.id) it.copy(audioUrl = targetUrl) else it
+                }
+            }
+            audioSynthesizerEngine.playAudioUri(
+                context = context.applicationContext,
+                id = previewId,
+                uriString = targetUrl,
+                durationMs = track.durationSec * 1000L
+            )
+        }
+    }
+
+    fun downloadAndImportNewgroundsTrack(
+        context: Context,
+        track: NewgroundsTrack,
+        importToTimeline: Boolean = true
+    ) {
+        if (_newgroundsDownloadingProgress.value.containsKey(track.id)) return
+        viewModelScope.launch {
+            _newgroundsDownloadingProgress.value = _newgroundsDownloadingProgress.value + (track.id to 0.05f)
+            _newgroundsError.value = null
+            try {
+                val existingUri = _downloadedNewgroundsUris.value[track.id]
+                val finalUri = if (!existingUri.isNullOrBlank()) {
+                    existingUri
+                } else {
+                    val res = newgroundsClient.downloadTrack(context.applicationContext, track) { prog ->
+                        _newgroundsDownloadingProgress.value =
+                            _newgroundsDownloadingProgress.value + (track.id to prog.coerceIn(0.05f, 1f))
+                    }
+                    val pair = res.getOrElse { err ->
+                        val msg = err.message ?: "Failed to download '${track.title}'."
+                        _newgroundsError.value = msg
+                        _undoToastMessage.value = msg
+                        return@launch
+                    }
+                    _downloadedNewgroundsUris.value = _downloadedNewgroundsUris.value + (track.id to pair.second)
+                    pair.second
+                }
+
+                if (importToTimeline) {
+                    val clip = ClipItem(
+                        title = "${track.title} — ${track.artist}",
+                        type = com.example.model.ClipType.AUDIO,
+                        mediaUri = finalUri,
+                        colorHex = track.accentColorHex,
+                        startTimeMs = playbackEngine.currentTimeMs.value,
+                        durationMs = (track.durationSec * 1000L).coerceIn(3000L, 600_000L),
+                        volume = 0.95f
+                    )
+                    onAddLayerClipConfirmed(clip)
+                    _undoToastMessage.value = "Downloaded & imported '${track.title}'"
+                } else {
+                    _undoToastMessage.value = "Saved '${track.title}' to Audio library"
+                }
+            } finally {
+                _newgroundsDownloadingProgress.value = _newgroundsDownloadingProgress.value - track.id
+            }
+        }
+    }
+
+    fun buildAnimated3DClip(
+        title: String,
+        config: Model3DConfig,
+        durationMs: Long,
+        keyframes: List<Keyframe3DEntry>,
+        startTimeMs: Long = playbackEngine.currentTimeMs.value
+    ): ClipItem {
+        val safeDur = durationMs.coerceIn(1000L, 60_000L)
+        val sorted = keyframes.sortedBy { it.timeMs }
+        val bakedTracks = mutableMapOf<AnimatableProperty, KeyframeTrack>()
+        if (sorted.isNotEmpty()) {
+            fun easingFromLabel(label: String): EasingType = when (label) {
+                "Linear" -> EasingType.Linear
+                "Ease In" -> EasingType.EaseIn
+                "Ease Out" -> EasingType.EaseOut
+                "Bounce" -> EasingType.Bounce
+                else -> EasingType.EaseInOut
+            }
+            fun trackFor(prop: AnimatableProperty, extractor: (Keyframe3DEntry) -> Float): KeyframeTrack {
+                val list = sorted.map { kf ->
+                    Keyframe(
+                        timeMs = kf.timeMs.coerceIn(0L, safeDur),
+                        value = prop.sanitizeValue(extractor(kf)),
+                        easing = easingFromLabel(kf.easingLabel)
+                    )
+                }
+                return KeyframeTrack(property = prop, keyframes = list)
+            }
+            bakedTracks[AnimatableProperty.ROTATION_X_3D] = trackFor(AnimatableProperty.ROTATION_X_3D) { it.rotationX }
+            bakedTracks[AnimatableProperty.ROTATION_Y_3D] = trackFor(AnimatableProperty.ROTATION_Y_3D) { it.rotationY }
+            bakedTracks[AnimatableProperty.ROTATION_Z_3D] = trackFor(AnimatableProperty.ROTATION_Z_3D) { it.rotationZ }
+            bakedTracks[AnimatableProperty.DEPTH_Z_3D] = trackFor(AnimatableProperty.DEPTH_Z_3D) { it.depthZ }
+            bakedTracks[AnimatableProperty.POSITION_X] = trackFor(AnimatableProperty.POSITION_X) { it.posX * 140f }
+            bakedTracks[AnimatableProperty.POSITION_Y] = trackFor(AnimatableProperty.POSITION_Y) { -it.posY * 140f }
+            bakedTracks[AnimatableProperty.SCALE] = trackFor(AnimatableProperty.SCALE) { it.modelScale }
+        }
+        return ClipItem(
+            title = title.trim().ifBlank { "3D Object" },
+            type = com.example.model.ClipType.MODEL_3D,
+            colorHex = config.materialColorHex,
+            startTimeMs = startTimeMs.coerceAtLeast(0L),
+            durationMs = safeDur,
+            model3dConfig = config,
+            keyframeTracks = bakedTracks
+        )
     }
 
     override fun onCleared() {

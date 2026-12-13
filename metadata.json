@@ -1,6 +1,6 @@
 {
-  "name": "NovaCut",
-  "description": "NovaCut: Advanced mobile video editor combining multi-track timeline editing with keyframe animation, graph curves, 3D motion layers, and professional color grading wheels.",
+  "name": "Supernova - video editor",
+  "description": "Supernova - video editor: Advanced mobile video editor combining multi-track timeline editing with keyframe animation, graph curves, 3D motion layers, and professional color grading wheels.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

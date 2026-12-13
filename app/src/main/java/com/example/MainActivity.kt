@@ -86,9 +86,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val currentTheme by ThemeManager.currentTheme.collectAsStateWithLifecycle()
             val activePalette by ThemeManager.activePalette.collectAsStateWithLifecycle()
+            val uiConfig by ThemeManager.uiConfig.collectAsStateWithLifecycle()
+            val studioSettings by StudioSettingsManager.settings.collectAsStateWithLifecycle()
             MyApplicationTheme(
                 themePreset = currentTheme,
-                studioPaletteOverride = activePalette
+                studioPaletteOverride = activePalette,
+                uiConfig = uiConfig,
+                appLanguage = studioSettings.appLanguage
             ) {
                 MotionCutAppRoot()
             }
@@ -115,7 +119,6 @@ fun MotionCutAppRoot(
         .collectAsStateWithLifecycle(initialValue = resolvedAuth?.currentUser)
 
     var showLoadingScreen by remember { mutableStateOf(initialLoadingDurationMs > 0L) }
-    var hasSeenSignUp by remember(context) { mutableStateOf(OnboardingPrefs.hasSeenSignUp(context)) }
     var manualSignInRequested by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(initialLoadingDurationMs) {
@@ -125,11 +128,14 @@ fun MotionCutAppRoot(
         }
     }
 
+    LaunchedEffect(Unit) {
+        OnboardingPrefs.markSignUpSeen(context)
+    }
+
     val user = currentUser
     LaunchedEffect(user) {
         if (user != null) {
             OnboardingPrefs.markSignUpSeen(context)
-            hasSeenSignUp = true
             manualSignInRequested = false
         }
     }
@@ -141,8 +147,8 @@ fun MotionCutAppRoot(
     val stage = when {
         showLoadingScreen -> RootEntryStage.LOADING
         user != null -> RootEntryStage.AUTHENTICATED
-        hasSeenSignUp && !manualSignInRequested -> RootEntryStage.GUEST
-        else -> RootEntryStage.AUTH
+        manualSignInRequested -> RootEntryStage.AUTH
+        else -> RootEntryStage.GUEST
     }
 
     Crossfade(
@@ -176,12 +182,10 @@ fun MotionCutAppRoot(
                 AuthScreen(
                     onAuthSuccess = {
                         OnboardingPrefs.markSignUpSeen(context)
-                        hasSeenSignUp = true
                         manualSignInRequested = false
                     },
                     onContinueWithoutSignIn = {
                         OnboardingPrefs.markSignUpSeen(context)
-                        hasSeenSignUp = true
                         manualSignInRequested = false
                     },
                     modifier = Modifier.fillMaxSize()

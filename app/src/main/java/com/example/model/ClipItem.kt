@@ -251,6 +251,8 @@ data class TransformState(
     val positionZ: Float = 0f,
     val scaleX: Float = 1.0f,
     val scaleY: Float = 1.0f,
+    val flipX: Boolean = false,
+    val flipY: Boolean = false,
     val rotation: Float = 0f,
     val skewX: Float = 0f,
     val skewY: Float = 0f,

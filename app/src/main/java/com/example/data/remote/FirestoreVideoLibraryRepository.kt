@@ -223,82 +223,113 @@ class FirestoreVideoLibraryRepository(
         }
 
         val appContext = context.applicationContext
-        val rawBytes = try {
-            readUriBytesBounded(appContext, uri, MAX_UPLOAD_VIDEO_BYTES)
-        } catch (e: Exception) {
-            return@withContext Result.failure(e)
+        val mimeType = detectMediaMimeType(appContext, uri)
+        val isImage = mimeType.startsWith("image/")
+        val mediaLabel = when {
+            isImage -> "photo"
+            mimeType.startsWith("audio/") -> "audio file"
+            else -> "video"
         }
 
-        if (rawBytes.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException("Selected video file is empty."))
-        }
-
-        val mimeType = appContext.contentResolver.getType(uri)
-            ?.takeIf { it.startsWith("video/") }
-            ?: "video/mp4"
-        val durationMs = extractDurationMs(appContext, uri)
-
-        val clipId = "clip_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-        val clipRef = db.collection(COLLECTION_VIDEO_LIBRARY).document(clipId)
-
-        val chunkSlices = rawBytes.toList().chunked(UPLOAD_CHUNK_RAW_BYTES)
-        if (chunkSlices.size > VideoLibraryClip.MAX_CHUNK_COUNT) {
-            return@withContext Result.failure(
-                IllegalArgumentException("Video is too large for database upload (max ${formatMb(MAX_UPLOAD_VIDEO_BYTES)} MB).")
-            )
-        }
-
-        val uploadedChunkRefs = mutableListOf<String>()
+        val tempFile = File.createTempFile("vl_upload_", ".bin", appContext.cacheDir)
         try {
-            chunkSlices.forEachIndexed { index, slice ->
-                val sliceBytes = ByteArray(slice.size) { i -> slice[i] }
-                val base64 = Base64.encodeToString(sliceBytes, Base64.NO_WRAP)
-                val chunkId = "chunk_${index.toString().padStart(3, '0')}"
-                val chunk = VideoLibraryChunk(
-                    id = chunkId,
-                    index = index.toLong(),
-                    dataBase64 = base64,
+            val totalBytes = copyUriToTempBounded(
+                context = appContext,
+                uri = uri,
+                destFile = tempFile,
+                maxBytes = MAX_UPLOAD_VIDEO_BYTES,
+                mediaLabel = mediaLabel
+            )
+            if (totalBytes <= 0L) {
+                return@withContext Result.failure(IllegalArgumentException("Selected $mediaLabel is empty."))
+            }
+
+            val expectedChunks = ((totalBytes + UPLOAD_CHUNK_RAW_BYTES - 1L) / UPLOAD_CHUNK_RAW_BYTES).toInt()
+            if (expectedChunks > VideoLibraryClip.MAX_CHUNK_COUNT) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("File exceeds the ${formatMb(MAX_UPLOAD_VIDEO_BYTES)} MB direct-upload limit.")
+                )
+            }
+
+            val durationMs = if (isImage) {
+                5000L
+            } else {
+                extractDurationMs(appContext, uri)
+            }
+
+            val clipId = "clip_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+            val clipRef = db.collection(COLLECTION_VIDEO_LIBRARY).document(clipId)
+
+            val uploadedChunkRefs = mutableListOf<String>()
+            try {
+                val readBuffer = ByteArray(UPLOAD_CHUNK_RAW_BYTES)
+                var chunkIndex = 0
+                tempFile.inputStream().buffered(64 * 1024).use { input ->
+                    while (true) {
+                        var filled = 0
+                        while (filled < UPLOAD_CHUNK_RAW_BYTES) {
+                            val r = input.read(readBuffer, filled, UPLOAD_CHUNK_RAW_BYTES - filled)
+                            if (r <= 0) break
+                            filled += r
+                        }
+                        if (filled <= 0) break
+
+                        val base64 = Base64.encodeToString(readBuffer, 0, filled, Base64.NO_WRAP)
+                        val chunkId = "chunk_${chunkIndex.toString().padStart(3, '0')}"
+                        val chunk = VideoLibraryChunk(
+                            id = chunkId,
+                            index = chunkIndex.toLong(),
+                            dataBase64 = base64,
+                            uploadedByUid = uid,
+                            visibility = VideoLibraryClip.VISIBILITY_PUBLIC
+                        )
+                        clipRef.collection(SUBCOLLECTION_CHUNKS)
+                            .document(chunkId)
+                            .set(chunk.toCreateMap(uid))
+                            .await()
+                        uploadedChunkRefs.add(chunkId)
+                        chunkIndex++
+                        onUploadProgress(((chunkIndex).toFloat() / expectedChunks.coerceAtLeast(1).toFloat()) * 0.9f)
+                    }
+                }
+
+                val clip = VideoLibraryClip(
+                    id = clipId,
+                    title = trimmedTitle.take(120),
+                    description = description.trim().take(500),
+                    category = VideoLibraryCategory.normalize(category),
+                    videoUrl = null,
+                    sourceKind = VideoLibraryClip.SOURCE_KIND_FIRESTORE_CHUNKS,
+                    chunkCount = uploadedChunkRefs.size.toLong(),
+                    fileSizeBytes = totalBytes,
+                    durationMs = durationMs.coerceIn(0L, VideoLibraryClip.MAX_DURATION_MS),
+                    mimeType = mimeType.take(100),
                     uploadedByUid = uid,
                     visibility = VideoLibraryClip.VISIBILITY_PUBLIC
                 )
-                clipRef.collection(SUBCOLLECTION_CHUNKS)
-                    .document(chunkId)
-                    .set(chunk.toCreateMap(uid))
-                    .await()
-                uploadedChunkRefs.add(chunkId)
-                onUploadProgress(((index + 1).toFloat() / chunkSlices.size.toFloat()) * 0.9f)
+                clipRef.set(clip.toCreateMap(uid)).await()
+                onUploadProgress(1f)
+
+                val saved = clipRef.get().await().toObject(
+                    VideoLibraryClip::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ) ?: clip
+                Result.success(saved)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                for (chunkId in uploadedChunkRefs) {
+                    runCatching { clipRef.collection(SUBCOLLECTION_CHUNKS).document(chunkId).delete().await() }
+                }
+                handleFirestoreError(e, OperationType.CREATE, clipRef.path, auth)
+                Result.failure(e)
             }
-
-            val clip = VideoLibraryClip(
-                id = clipId,
-                title = trimmedTitle.take(120),
-                description = description.trim().take(500),
-                category = VideoLibraryCategory.normalize(category),
-                videoUrl = null,
-                sourceKind = VideoLibraryClip.SOURCE_KIND_FIRESTORE_CHUNKS,
-                chunkCount = chunkSlices.size.toLong(),
-                fileSizeBytes = rawBytes.size.toLong(),
-                durationMs = durationMs.coerceIn(0L, VideoLibraryClip.MAX_DURATION_MS),
-                mimeType = mimeType.take(100),
-                uploadedByUid = uid,
-                visibility = VideoLibraryClip.VISIBILITY_PUBLIC
-            )
-            clipRef.set(clip.toCreateMap(uid)).await()
-            onUploadProgress(1f)
-
-            val saved = clipRef.get().await().toObject(
-                VideoLibraryClip::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            ) ?: clip
-            Result.success(saved)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            for (chunkId in uploadedChunkRefs) {
-                runCatching { clipRef.collection(SUBCOLLECTION_CHUNKS).document(chunkId).delete().await() }
-            }
-            handleFirestoreError(e, OperationType.CREATE, clipRef.path, auth)
             Result.failure(e)
+        } finally {
+            runCatching { if (tempFile.exists()) tempFile.delete() }
         }
     }
 
@@ -401,7 +432,7 @@ class FirestoreVideoLibraryRepository(
 
                 if (chunks.isEmpty()) {
                     return@withContext Result.failure(
-                        IllegalStateException("Video chunks are missing from the database.")
+                        IllegalStateException("Media chunks are missing from the database.")
                     )
                 }
 
@@ -464,6 +495,12 @@ class FirestoreVideoLibraryRepository(
 
             val savedUri = Uri.fromFile(targetFile)
             VideoLibraryDownloadStore.recordDownload(appContext, clip.id, savedUri.toString())
+            com.example.data.DeviceMediaScanner.registerExternalFileInStudioLibrary(
+                context = appContext,
+                file = targetFile,
+                mimeType = clip.mimeType,
+                title = clip.title
+            )
             onProgress(1f)
             Result.success(savedUri)
         } catch (e: CancellationException) {
@@ -481,34 +518,85 @@ class FirestoreVideoLibraryRepository(
         }
     }
 
-    private fun readUriBytesBounded(context: Context, uri: Uri, maxBytes: Long): ByteArray {
+    private fun copyUriToTempBounded(
+        context: Context,
+        uri: Uri,
+        destFile: File,
+        maxBytes: Long,
+        mediaLabel: String
+    ): Long {
+        val declaredSize = runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        }.getOrNull() ?: -1L
+        if (declaredSize > maxBytes) {
+            throw IllegalArgumentException(
+                "Selected $mediaLabel (${formatMb(declaredSize)} MB) exceeds the ${formatMb(maxBytes)} MB direct-upload limit. Use a Direct URL instead for larger files."
+            )
+        }
+
         val stream = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("Unable to read selected video file.")
+            ?: throw IllegalStateException("Unable to read selected $mediaLabel.")
         return stream.use { input ->
-            val out = ByteArrayOutputStream()
-            val buf = ByteArray(16 * 1024)
-            var total = 0L
-            while (true) {
-                val read = input.read(buf)
-                if (read <= 0) break
-                total += read
-                if (total > maxBytes) {
-                    throw IllegalArgumentException(
-                        "Video exceeds the ${formatMb(maxBytes)} MB direct-upload limit. Use a Direct URL instead for large files."
-                    )
+            FileOutputStream(destFile).use { fos ->
+                val buf = ByteArray(32 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) {
+                        throw IllegalArgumentException(
+                            "Selected $mediaLabel exceeds the ${formatMb(maxBytes)} MB direct-upload limit. Use a Direct URL instead for larger files."
+                        )
+                    }
+                    fos.write(buf, 0, read)
                 }
-                out.write(buf, 0, read)
+                fos.flush()
+                total
             }
-            out.toByteArray()
         }
     }
 
-    private fun inferMimeTypeFromUrl(url: String): String {
+    private fun detectMediaMimeType(context: Context, uri: Uri): String {
+        val resolverType = context.contentResolver.getType(uri)
+            ?.lowercase(Locale.US)
+            ?.substringBefore(';')
+            ?.takeIf { it.startsWith("video/") || it.startsWith("image/") || it.startsWith("audio/") }
+        if (resolverType != null) return resolverType
+
+        val path = uri.toString().substringBefore('?').lowercase(Locale.US)
+        return when {
+            path.endsWith(".jpg") || path.endsWith(".jpeg") -> "image/jpeg"
+            path.endsWith(".png") -> "image/png"
+            path.endsWith(".webp") -> "image/webp"
+            path.endsWith(".gif") -> "image/gif"
+            path.endsWith(".mp3") -> "audio/mpeg"
+            path.endsWith(".wav") -> "audio/wav"
+            path.endsWith(".m4a") || path.endsWith(".aac") -> "audio/mp4"
+            path.endsWith(".ogg") -> "audio/ogg"
+            path.endsWith(".flac") -> "audio/flac"
+            path.endsWith(".webm") -> "video/webm"
+            path.endsWith(".mov") -> "video/quicktime"
+            path.endsWith(".mkv") -> "video/x-matroska"
+            else -> "video/mp4"
+        }
+    }
+
+    internal fun inferMimeTypeFromUrl(url: String): String {
         val cleanPath = url.substringBefore('?').lowercase(Locale.US)
         return when {
             cleanPath.endsWith(".webm") -> "video/webm"
             cleanPath.endsWith(".mov") -> "video/quicktime"
             cleanPath.endsWith(".mkv") -> "video/x-matroska"
+            cleanPath.endsWith(".jpg") || cleanPath.endsWith(".jpeg") -> "image/jpeg"
+            cleanPath.endsWith(".png") -> "image/png"
+            cleanPath.endsWith(".webp") -> "image/webp"
+            cleanPath.endsWith(".gif") -> "image/gif"
+            cleanPath.endsWith(".mp3") -> "audio/mpeg"
+            cleanPath.endsWith(".wav") -> "audio/wav"
+            cleanPath.endsWith(".m4a") || cleanPath.endsWith(".aac") -> "audio/mp4"
+            cleanPath.endsWith(".ogg") -> "audio/ogg"
+            cleanPath.endsWith(".flac") -> "audio/flac"
             else -> "video/mp4"
         }
     }
@@ -538,8 +626,8 @@ class FirestoreVideoLibraryRepository(
         const val COLLECTION_VIDEO_LIBRARY = "video_library"
         const val SUBCOLLECTION_CHUNKS = "chunks"
         const val COLLECTION_ADMINS = "admins"
-        const val UPLOAD_CHUNK_RAW_BYTES = 350_000
-        const val MAX_UPLOAD_VIDEO_BYTES = 4_500_000L
+        const val UPLOAD_CHUNK_RAW_BYTES = 500_000
+        const val MAX_UPLOAD_VIDEO_BYTES = 52_428_800L // 50.0 MB
 
         private fun defaultHttpClient(): OkHttpClient {
             return OkHttpClient.Builder()

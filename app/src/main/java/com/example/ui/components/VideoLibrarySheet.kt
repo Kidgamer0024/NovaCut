@@ -2,10 +2,13 @@ package com.example.ui.components
 
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,17 +34,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -71,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -78,14 +88,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.example.data.DeviceMediaScanner
+import com.example.model.LibraryMediaKind
 import com.example.model.VideoLibraryCategory
 import com.example.model.VideoLibraryClip
 import com.example.ui.EditorViewModel
 import com.example.ui.theme.studioPalette
+import com.example.ui.theme.studioStrings
+import com.example.ui.theme.studioUiConfig
 import java.util.Locale
 
 private enum class AdminVideoSourceTab {
@@ -102,6 +117,8 @@ fun VideoLibrarySheet(
 ) {
     val context = LocalContext.current
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
+    val strings = studioStrings()
 
     val clips by viewModel.videoLibraryClips.collectAsStateWithLifecycle()
     val isLoading by viewModel.videoLibraryLoading.collectAsStateWithLifecycle()
@@ -117,6 +134,7 @@ fun VideoLibrarySheet(
     var showAddOrEditDialog by remember { mutableStateOf(false) }
     var clipBeingEdited by remember { mutableStateOf<VideoLibraryClip?>(null) }
     var clipPendingDelete by remember { mutableStateOf<VideoLibraryClip?>(null) }
+    var clipBeingPreviewed by remember { mutableStateOf<VideoLibraryClip?>(null) }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
@@ -160,10 +178,10 @@ fun VideoLibrarySheet(
                     .widthIn(max = 720.dp)
                     .fillMaxWidth()
                     .heightIn(min = 380.dp, max = 760.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(uiConfig.cardShape)
                     .testTag("video_library_dialog"),
                 color = palette.surface,
-                shape = RoundedCornerShape(18.dp),
+                shape = uiConfig.cardShape,
                 border = BorderStroke(1.dp, palette.border)
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -192,7 +210,7 @@ fun VideoLibrarySheet(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "Video Library",
+                                        text = strings.videoLibrary,
                                         style = MaterialTheme.typography.titleMedium,
                                         color = palette.textPrimary,
                                         fontWeight = FontWeight.Bold
@@ -212,7 +230,7 @@ fun VideoLibrarySheet(
                                     }
                                     if (isAdminUnlocked) {
                                         Surface(
-                                            shape = RoundedCornerShape(6.dp),
+                                            shape = uiConfig.chipShape,
                                             color = palette.accentContainer,
                                             border = BorderStroke(1.dp, palette.accentPrimary)
                                         ) {
@@ -227,7 +245,7 @@ fun VideoLibrarySheet(
                                     }
                                 }
                                 Text(
-                                    text = "Shared app clips ready to download into your studio",
+                                    text = "Shared videos, photos & audio (up to 50 MB) for your studio",
                                     color = palette.textMuted,
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -250,10 +268,10 @@ fun VideoLibrarySheet(
                                         containerColor = palette.accentPrimary,
                                         contentColor = palette.onAccentPrimary
                                     ),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = uiConfig.buttonShape,
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     modifier = Modifier
-                                        .heightIn(min = 40.dp)
+                                        .heightIn(min = uiConfig.scaledDp(42f))
                                         .testTag("video_library_add_button")
                                 ) {
                                     Icon(
@@ -262,7 +280,7 @@ fun VideoLibrarySheet(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Add Video", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Add Media", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -521,9 +539,9 @@ fun VideoLibrarySheet(
                                         }
                                         Text(
                                             text = if (clips.isEmpty()) {
-                                                "Video Library is Empty"
+                                                "Media Library is Empty"
                                             } else {
-                                                "No Matching Clips"
+                                                "No Matching Media"
                                             },
                                             style = MaterialTheme.typography.titleSmall,
                                             color = palette.textPrimary,
@@ -532,9 +550,9 @@ fun VideoLibrarySheet(
                                         Text(
                                             text = if (clips.isEmpty()) {
                                                 if (isAdminUnlocked) {
-                                                    "Admin mode is unlocked. Add a clip to share it with all users."
+                                                    "Admin mode is unlocked. Add videos, photos, or audio up to 50 MB."
                                                 } else {
-                                                    "No shared clips have been added yet. Admins can unlock Settings to upload videos."
+                                                    "No shared media has been added yet. Admins can unlock Settings to upload videos, photos, or audio."
                                                 }
                                             } else {
                                                 "Try clearing your search or selecting the All category."
@@ -553,9 +571,9 @@ fun VideoLibrarySheet(
                                                     containerColor = palette.accentPrimary,
                                                     contentColor = palette.onAccentPrimary
                                                 ),
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = uiConfig.buttonShape,
                                                 modifier = Modifier
-                                                    .heightIn(min = 48.dp)
+                                                    .heightIn(min = uiConfig.scaledDp(48f))
                                                     .testTag("video_library_empty_add_button")
                                             ) {
                                                 Icon(
@@ -564,7 +582,7 @@ fun VideoLibrarySheet(
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Add First Video", fontWeight = FontWeight.Bold)
+                                                Text("Add First Media", fontWeight = FontWeight.Bold)
                                             }
                                         } else if (clips.isNotEmpty()) {
                                             OutlinedButton(
@@ -572,7 +590,8 @@ fun VideoLibrarySheet(
                                                     searchQuery = ""
                                                     selectedCategory = VideoLibraryCategory.ALL.label
                                                 },
-                                                border = BorderStroke(1.dp, palette.border)
+                                                border = BorderStroke(1.dp, palette.border),
+                                                shape = uiConfig.buttonShape
                                             ) {
                                                 Text("Reset Filters", color = palette.textPrimary)
                                             }
@@ -599,6 +618,7 @@ fun VideoLibrarySheet(
                                             downloadProgress = progress,
                                             downloadedUriString = downloadedUri,
                                             canDownload = isCloudAvailable,
+                                            onPreview = { clipBeingPreviewed = clip },
                                             onDownload = {
                                                 actionFeedback = null
                                                 viewModel.downloadVideoLibraryClip(context, clip) { res ->
@@ -631,6 +651,23 @@ fun VideoLibrarySheet(
         }
     }
 
+    clipBeingPreviewed?.let { previewClip ->
+        VideoLibraryPreviewDialog(
+            clip = previewClip,
+            viewModel = viewModel,
+            downloadedUriString = downloadedUris[previewClip.id],
+            downloadProgress = downloadingProgress[previewClip.id],
+            canDownload = isCloudAvailable,
+            onImportToProject = onImportClipToProject?.let { importer ->
+                { uri ->
+                    clipBeingPreviewed = null
+                    importer(previewClip, uri)
+                }
+            },
+            onDismiss = { clipBeingPreviewed = null }
+        )
+    }
+
     if (showAddOrEditDialog) {
         AddOrEditVideoLibraryClipDialog(
             viewModel = viewModel,
@@ -655,7 +692,7 @@ fun VideoLibrarySheet(
             },
             text = {
                 Text(
-                    text = "Remove \"${clip.title}\" from the shared Video Database? Other users will no longer see or download it.",
+                    text = "Remove \"${clip.title}\" from the shared Media Database? Other users will no longer see or download it.",
                     color = palette.textPrimary,
                     fontSize = 13.sp
                 )
@@ -696,12 +733,15 @@ private fun VideoLibraryClipCard(
     downloadProgress: Float?,
     downloadedUriString: String?,
     canDownload: Boolean,
+    onPreview: () -> Unit,
     onDownload: () -> Unit,
     onImportToProject: (() -> Unit)?,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
+    val strings = studioStrings()
     val sizeText = remember(clip.fileSizeBytes) {
         if (clip.fileSizeBytes > 0L) {
             val mb = clip.fileSizeBytes.toDouble() / (1024.0 * 1024.0)
@@ -710,12 +750,14 @@ private fun VideoLibraryClipCard(
         } else null
     }
     val durationText = remember(clip.durationMs) {
-        if (clip.durationMs > 0L) DeviceMediaScanner.formatShortDuration(clip.durationMs) else null
+        if (clip.durationMs > 0L && clip.mediaKind != LibraryMediaKind.PHOTO) {
+            DeviceMediaScanner.formatShortDuration(clip.durationMs)
+        } else null
     }
 
     Surface(
         color = palette.cardBg,
-        shape = RoundedCornerShape(14.dp),
+        shape = uiConfig.cardShape,
         border = BorderStroke(1.dp, palette.border),
         modifier = Modifier
             .fillMaxWidth()
@@ -752,7 +794,36 @@ private fun VideoLibraryClipCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = uiConfig.chipShape,
+                            color = palette.surfaceVariant,
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = when (clip.mediaKind) {
+                                        LibraryMediaKind.PHOTO -> Icons.Default.Image
+                                        LibraryMediaKind.AUDIO -> Icons.Default.AudioFile
+                                        LibraryMediaKind.VIDEO -> Icons.Default.Movie
+                                    },
+                                    contentDescription = clip.mediaKind.label,
+                                    tint = palette.accentPrimary,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = clip.mediaKind.label,
+                                    color = palette.textPrimary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = uiConfig.chipShape,
                             color = palette.accentContainer,
                             border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.5f))
                         ) {
@@ -851,9 +922,28 @@ private fun VideoLibraryClipCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    OutlinedButton(
+                        onClick = onPreview,
+                        border = BorderStroke(1.dp, palette.border),
+                        shape = uiConfig.buttonShape,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .heightIn(min = uiConfig.scaledDp(44f))
+                            .testTag("video_library_preview_${clip.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Visibility,
+                            contentDescription = strings.previewTitle,
+                            tint = palette.accentPrimary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(strings.previewTitle, fontSize = 11.sp, color = palette.textPrimary)
+                    }
+
                     if (downloadedUriString != null) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = uiConfig.chipShape,
                             color = palette.success.copy(alpha = 0.14f),
                             border = BorderStroke(1.dp, palette.success.copy(alpha = 0.5f))
                         ) {
@@ -869,7 +959,7 @@ private fun VideoLibraryClipCard(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "Downloaded",
+                                    text = "Saved",
                                     color = palette.success,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
@@ -883,13 +973,13 @@ private fun VideoLibraryClipCard(
                                     containerColor = palette.accentPrimary,
                                     contentColor = palette.onAccentPrimary
                                 ),
-                                shape = RoundedCornerShape(8.dp),
+                                shape = uiConfig.buttonShape,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = uiConfig.scaledDp(44f))
                                     .testTag("video_library_use_${clip.id}")
                             ) {
-                                Text("Use in Timeline", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Use", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     } else {
@@ -900,10 +990,10 @@ private fun VideoLibraryClipCard(
                                 containerColor = palette.accentPrimary,
                                 contentColor = palette.onAccentPrimary
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = uiConfig.buttonShape,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 44.dp)
+                                .weight(1f)
+                                .heightIn(min = uiConfig.scaledDp(44f))
                                 .testTag("video_library_download_${clip.id}")
                         ) {
                             Icon(
@@ -913,10 +1003,301 @@ private fun VideoLibraryClipCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (canDownload) "Download Clip" else "Sign In to Download",
+                                text = if (canDownload) "Download" else "Sign In",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoLibraryPreviewDialog(
+    clip: VideoLibraryClip,
+    viewModel: EditorViewModel,
+    downloadedUriString: String?,
+    downloadProgress: Float?,
+    canDownload: Boolean,
+    onImportToProject: ((Uri) -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val palette = studioPalette()
+    val uiConfig = studioUiConfig()
+    val strings = studioStrings()
+    val isPlayingAudio by viewModel.audioSynthesizerEngine.isPlayingPreview.collectAsStateWithLifecycle()
+    val currentAudioId by viewModel.audioSynthesizerEngine.currentTrackId.collectAsStateWithLifecycle()
+
+    val directUrl = clip.videoUrl?.takeIf {
+        clip.sourceKind == VideoLibraryClip.SOURCE_KIND_URL && it.isNotBlank()
+    }
+    val playbackUri = downloadedUriString ?: directUrl
+    var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
+    var previewError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(clip.id) {
+        onDispose {
+            runCatching { videoViewRef?.stopPlayback() }
+            viewModel.audioSynthesizerEngine.stop()
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .clip(uiConfig.cardShape)
+                .testTag("video_library_preview_dialog"),
+            color = palette.surface,
+            shape = uiConfig.cardShape,
+            border = BorderStroke(1.dp, palette.border)
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = clip.title,
+                            color = palette.textPrimary,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${clip.mediaKind.label} • ${clip.category}",
+                            color = palette.textMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Close Preview", tint = palette.textSecondary)
+                    }
+                }
+
+                if (playbackUri == null) {
+                    Surface(
+                        color = palette.cardBg,
+                        shape = uiConfig.cardShape,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = when (clip.mediaKind) {
+                                    LibraryMediaKind.PHOTO -> Icons.Default.Image
+                                    LibraryMediaKind.AUDIO -> Icons.Default.AudioFile
+                                    LibraryMediaKind.VIDEO -> Icons.Default.Movie
+                                },
+                                contentDescription = null,
+                                tint = palette.accentPrimary,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Download this cloud ${clip.mediaKind.label.lowercase(Locale.US)} to preview it locally.",
+                                color = palette.textSecondary,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            if (downloadProgress != null) {
+                                LinearProgressIndicator(
+                                    progress = { downloadProgress.coerceIn(0f, 1f) },
+                                    color = palette.accentPrimary,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                Button(
+                                    onClick = {
+                                        previewError = null
+                                        viewModel.downloadVideoLibraryClip(context, clip) { res ->
+                                            res.onFailure { previewError = it.localizedMessage ?: "Download failed" }
+                                        }
+                                    },
+                                    enabled = canDownload,
+                                    shape = uiConfig.buttonShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.accentPrimary,
+                                        contentColor = palette.onAccentPrimary
+                                    ),
+                                    modifier = Modifier.testTag("video_library_preview_download_button")
+                                ) {
+                                    Text(if (canDownload) "Download & Preview" else "Sign In to Preview")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    when (clip.mediaKind) {
+                        LibraryMediaKind.PHOTO -> {
+                            AsyncImage(
+                                model = Uri.parse(playbackUri),
+                                contentDescription = clip.title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(260.dp)
+                                    .clip(uiConfig.cardShape)
+                                    .background(palette.darkBg)
+                            )
+                        }
+                        LibraryMediaKind.AUDIO -> {
+                            val trackPreviewId = "vl_${clip.id}"
+                            val isPlayingThis = isPlayingAudio && currentAudioId == trackPreviewId
+                            Surface(
+                                color = palette.cardBg,
+                                shape = uiConfig.cardShape,
+                                border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AudioFile,
+                                        contentDescription = null,
+                                        tint = palette.accentPrimary,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (isPlayingThis) {
+                                                viewModel.audioSynthesizerEngine.stop()
+                                            } else {
+                                                viewModel.audioSynthesizerEngine.playAudioUri(
+                                                    context = context,
+                                                    id = trackPreviewId,
+                                                    uriString = playbackUri,
+                                                    durationMs = clip.durationMs.coerceAtLeast(30_000L)
+                                                )
+                                            }
+                                        },
+                                        shape = uiConfig.buttonShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.accentPrimary,
+                                            contentColor = palette.onAccentPrimary
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = uiConfig.scaledDp(48f))
+                                            .testTag("video_library_audio_preview_play")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPlayingThis) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                            contentDescription = if (isPlayingThis) strings.pausePreview else strings.playPreview
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (isPlayingThis) strings.pausePreview else strings.playPreview, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                        LibraryMediaKind.VIDEO -> {
+                            Surface(
+                                color = Color.Black,
+                                shape = uiConfig.cardShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(260.dp)
+                                    .clip(uiConfig.cardShape)
+                            ) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        VideoView(ctx).apply {
+                                            val controller = MediaController(ctx)
+                                            controller.setAnchorView(this)
+                                            setMediaController(controller)
+                                            setOnPreparedListener { mp ->
+                                                mp.isLooping = true
+                                                start()
+                                            }
+                                            setOnErrorListener { _, _, _ ->
+                                                previewError = "Unable to stream preview. Download locally to play."
+                                                true
+                                            }
+                                            setVideoURI(Uri.parse(playbackUri))
+                                            videoViewRef = this
+                                        }
+                                    },
+                                    update = { view ->
+                                        videoViewRef = view
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (previewError != null) {
+                    Text(
+                        text = previewError!!,
+                        color = palette.danger,
+                        fontSize = 11.sp
+                    )
+                }
+
+                if (clip.description.isNotBlank()) {
+                    Text(
+                        text = clip.description,
+                        color = palette.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = uiConfig.buttonShape,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = uiConfig.scaledDp(48f))
+                    ) {
+                        Text(strings.done, color = palette.textPrimary)
+                    }
+                    if (downloadedUriString != null && onImportToProject != null) {
+                        Button(
+                            onClick = { onImportToProject(Uri.parse(downloadedUriString)) },
+                            shape = uiConfig.buttonShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accentPrimary,
+                                contentColor = palette.onAccentPrimary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = uiConfig.scaledDp(48f))
+                        ) {
+                            Text("Use in Timeline", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -933,6 +1314,7 @@ fun AddOrEditVideoLibraryClipDialog(
 ) {
     val context = LocalContext.current
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
     val isEdit = editingClip != null
 
     var title by remember(editingClip) { mutableStateOf(editingClip?.title.orEmpty()) }
@@ -948,9 +1330,7 @@ fun AddOrEditVideoLibraryClipDialog(
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val videoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri: Uri? ->
+    fun handlePickedUri(uri: Uri?, fallbackLabel: String) {
         if (uri != null) {
             pickedUri = uri
             val fileName = runCatching {
@@ -962,7 +1342,7 @@ fun AddOrEditVideoLibraryClipDialog(
                         } else null
                     }
             }.getOrNull()
-            pickedFileLabel = fileName ?: uri.lastPathSegment ?: "Selected video"
+            pickedFileLabel = fileName ?: uri.lastPathSegment ?: fallbackLabel
             if (title.isBlank() && fileName != null) {
                 title = fileName.substringBeforeLast('.').take(120)
             }
@@ -970,15 +1350,27 @@ fun AddOrEditVideoLibraryClipDialog(
         }
     }
 
+    val mediaPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        handlePickedUri(uri, "Selected photo/video")
+    }
+
+    val audioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        handlePickedUri(uri, "Selected audio")
+    }
+
     Dialog(onDismissRequest = { if (!isSubmitting) onDismiss() }) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 660.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .heightIn(max = 680.dp)
+                .clip(uiConfig.cardShape)
                 .testTag("add_edit_video_library_dialog"),
             color = palette.surface,
-            shape = RoundedCornerShape(18.dp),
+            shape = uiConfig.cardShape,
             border = BorderStroke(1.dp, palette.border)
         ) {
             Column(
@@ -1003,7 +1395,7 @@ fun AddOrEditVideoLibraryClipDialog(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = if (isEdit) "Edit Library Clip" else "Add Video to Database",
+                            text = if (isEdit) "Edit Library Media" else "Add Media to Database",
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.textPrimary,
                             fontWeight = FontWeight.Bold
@@ -1029,7 +1421,7 @@ fun AddOrEditVideoLibraryClipDialog(
                         FilterChip(
                             selected = sourceTab == AdminVideoSourceTab.FILE,
                             onClick = { sourceTab = AdminVideoSourceTab.FILE; errorMessage = null },
-                            label = { Text("Device Video", fontSize = 12.sp) },
+                            label = { Text("Device Media", fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = palette.accentContainer,
                                 selectedLabelColor = palette.onAccentContainer,
@@ -1057,44 +1449,72 @@ fun AddOrEditVideoLibraryClipDialog(
                     }
 
                     if (sourceTab == AdminVideoSourceTab.FILE) {
-                        OutlinedButton(
-                            onClick = {
-                                videoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    mediaPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                    )
+                                },
+                                enabled = !isSubmitting,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (pickedUri != null) palette.accentPrimary else palette.border
+                                ),
+                                shape = uiConfig.buttonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = uiConfig.scaledDp(48f))
+                                    .testTag("admin_pick_video_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Movie,
+                                    contentDescription = null,
+                                    tint = palette.accentPrimary,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                            },
-                            enabled = !isSubmitting,
-                            border = BorderStroke(
-                                1.dp,
-                                if (pickedUri != null) palette.accentPrimary else palette.border
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("admin_pick_video_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Movie,
-                                contentDescription = null,
-                                tint = palette.accentPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = pickedFileLabel ?: "Choose Video from Device (max 4.5 MB)",
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 12.sp
-                            )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = pickedFileLabel ?: "Choose Photo / Video (max 50 MB)",
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 12.sp
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
+                                enabled = !isSubmitting,
+                                border = BorderStroke(1.dp, palette.border),
+                                shape = uiConfig.buttonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = uiConfig.scaledDp(48f))
+                                    .testTag("admin_pick_audio_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AudioFile,
+                                    contentDescription = null,
+                                    tint = palette.accentPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Choose Audio File (max 50 MB)",
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 12.sp
+                                )
+                            }
                         }
                     } else {
                         OutlinedTextField(
                             value = videoUrl,
                             onValueChange = { videoUrl = it; errorMessage = null },
-                            label = { Text("Video URL (https://...)") },
-                            placeholder = { Text("https://example.com/clip.mp4") },
+                            label = { Text("Direct Media URL (https://...)") },
+                            placeholder = { Text("https://example.com/media.mp4") },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.Link,
@@ -1122,8 +1542,8 @@ fun AddOrEditVideoLibraryClipDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it.take(120); errorMessage = null },
-                    label = { Text("Clip Name") },
-                    placeholder = { Text("Enter clip name") },
+                    label = { Text("Media Name") },
+                    placeholder = { Text("Enter name") },
                     singleLine = true,
                     enabled = !isSubmitting,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1143,7 +1563,7 @@ fun AddOrEditVideoLibraryClipDialog(
                     value = description,
                     onValueChange = { description = it.take(500); errorMessage = null },
                     label = { Text("Description") },
-                    placeholder = { Text("Describe the clip, style, or usage...") },
+                    placeholder = { Text("Describe the video, photo, or audio...") },
                     minLines = 2,
                     maxLines = 4,
                     enabled = !isSubmitting,
@@ -1233,10 +1653,10 @@ fun AddOrEditVideoLibraryClipDialog(
                         onClick = onDismiss,
                         enabled = !isSubmitting,
                         border = BorderStroke(1.dp, palette.border),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = uiConfig.buttonShape,
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = uiConfig.scaledDp(48f))
                     ) {
                         Text("Cancel", color = palette.textSecondary)
                     }
@@ -1246,7 +1666,7 @@ fun AddOrEditVideoLibraryClipDialog(
                             val cleanTitle = title.trim()
                             val cleanCategory = VideoLibraryCategory.normalize(category)
                             if (cleanTitle.isEmpty()) {
-                                errorMessage = "Clip name is required."
+                                errorMessage = "Media name is required."
                                 return@Button
                             }
                             isSubmitting = true
@@ -1262,14 +1682,14 @@ fun AddOrEditVideoLibraryClipDialog(
                                     isSubmitting = false
                                     res.onSuccess { onDismiss() }
                                         .onFailure { err ->
-                                            errorMessage = err.localizedMessage ?: "Failed to update clip"
+                                            errorMessage = err.localizedMessage ?: "Failed to update item"
                                         }
                                 }
                             } else if (sourceTab == AdminVideoSourceTab.FILE) {
                                 val targetUri = pickedUri
                                 if (targetUri == null) {
                                     isSubmitting = false
-                                    errorMessage = "Choose a video file first or switch to Direct URL."
+                                    errorMessage = "Choose a video, photo, or audio file first or switch to Direct URL."
                                     return@Button
                                 }
                                 viewModel.addVideoLibraryUriClip(
@@ -1283,7 +1703,7 @@ fun AddOrEditVideoLibraryClipDialog(
                                     isSubmitting = false
                                     res.onSuccess { onDismiss() }
                                         .onFailure { err ->
-                                            errorMessage = err.localizedMessage ?: "Failed to upload video"
+                                            errorMessage = err.localizedMessage ?: "Failed to upload media"
                                         }
                                 }
                             } else {
@@ -1296,7 +1716,7 @@ fun AddOrEditVideoLibraryClipDialog(
                                     isSubmitting = false
                                     res.onSuccess { onDismiss() }
                                         .onFailure { err ->
-                                            errorMessage = err.localizedMessage ?: "Failed to add video URL"
+                                            errorMessage = err.localizedMessage ?: "Failed to add URL"
                                         }
                                 }
                             }
@@ -1306,10 +1726,10 @@ fun AddOrEditVideoLibraryClipDialog(
                             containerColor = palette.accentPrimary,
                             contentColor = palette.onAccentPrimary
                         ),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = uiConfig.buttonShape,
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = uiConfig.scaledDp(48f))
                             .testTag("video_library_save_clip_button")
                     ) {
                         if (isSubmitting) {
@@ -1320,7 +1740,7 @@ fun AddOrEditVideoLibraryClipDialog(
                             )
                         } else {
                             Text(
-                                text = if (isEdit) "Save Changes" else "Publish Video",
+                                text = if (isEdit) "Save Changes" else "Publish Media",
                                 fontWeight = FontWeight.Bold
                             )
                         }

@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,13 +18,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -65,6 +74,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.EditorUiMode
+import com.example.data.StudioSettingsManager
 import com.example.engine.TimelineAudioPlayer
 import com.example.model.AnimatableProperty
 import com.example.model.AspectRatio
@@ -76,7 +87,7 @@ import com.example.ui.EditorViewModel
 import com.example.ui.components.Add3DModelDialog
 import com.example.ui.components.AddLayerDialog
 import com.example.ui.components.AddLayerTab
-import com.example.ui.components.AiStudioModal
+import com.example.ui.components.AiColorizeDialog
 import com.example.ui.components.BeatMarkersDialog
 import com.example.ui.components.CameraTrackerPanel
 import com.example.ui.components.ClipAnimationsDialog
@@ -91,6 +102,10 @@ import com.example.ui.components.KeyframeGraphEditor
 import com.example.ui.components.LayoutConfigDialog
 import com.example.ui.components.Model3DEditorPanel
 import com.example.ui.components.MoveTransformPanel
+import com.example.ui.components.MusicLibrarySheet
+import com.example.ui.components.OpticalFiltersDialog
+import com.example.ui.components.ProfessionalTopWorkstationBar
+import com.example.ui.components.ProfessionalWorkspace
 import com.example.ui.components.ScopesVisualizer
 import com.example.ui.components.SettingsDialog
 import com.example.ui.components.SplitIntoPartsDialog
@@ -102,8 +117,10 @@ import com.example.ui.components.UpscaleResolutionDialog
 import com.example.ui.components.VideoLibrarySheet
 import com.example.ui.components.VideoMonitorCanvas
 import com.example.ui.components.VoiceOverRecordSheet
+import com.example.ui.theme.StudioWallpaperBackdrop
 import com.example.ui.theme.ThemeManager
 import com.example.ui.theme.studioPalette
+import com.example.ui.theme.studioUiConfig
 
 @Composable
 fun EditorScreen(
@@ -137,8 +154,7 @@ fun EditorScreen(
     val isAiProcessing by viewModel.isAiProcessing.collectAsState()
     val aiStatusMessage by viewModel.aiStatusMessage.collectAsState()
     val aiSuccessFeedback by viewModel.aiSuccessFeedback.collectAsState()
-    val showAiStudioModal by viewModel.showAiStudioModal.collectAsState()
-    val aiStudioInitialTab by viewModel.aiStudioInitialTab.collectAsState()
+    val showAiColorizeDialog by viewModel.showAiColorizeDialog.collectAsState()
 
     val showEffectLibrarySheet by viewModel.showEffectLibrarySheet.collectAsState()
     val initialEffectCategory by viewModel.initialEffectCategory.collectAsState()
@@ -149,6 +165,15 @@ fun EditorScreen(
     val showVolumeDialog by viewModel.showVolumeDialog.collectAsState()
     val showAnimationsDialog by viewModel.showAnimationsDialog.collectAsState()
     val showBeatsDialog by viewModel.showBeatsDialog.collectAsState()
+    val showFiltersDialog by viewModel.showFiltersDialog.collectAsState()
+    val showMusicLibrarySheet by viewModel.showMusicLibrarySheet.collectAsState()
+    val musicTracks by viewModel.musicTracks.collectAsState()
+    val musicPreviewProgress by viewModel.audioSynthesizerEngine.previewProgress.collectAsState()
+    val newgroundsTracks by viewModel.newgroundsTracks.collectAsState()
+    val isNewgroundsLoading by viewModel.isNewgroundsLoading.collectAsState()
+    val newgroundsError by viewModel.newgroundsError.collectAsState()
+    val newgroundsDownloadingProgress by viewModel.newgroundsDownloadingProgress.collectAsState()
+    val downloadedNewgroundsUris by viewModel.downloadedNewgroundsUris.collectAsState()
 
     var showAdd3DModelDialog by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
@@ -156,9 +181,12 @@ fun EditorScreen(
     var showVideoLibrarySheet by remember { mutableStateOf(false) }
 
     val showVoiceOverSheet by viewModel.showVoiceOverSheet.collectAsState()
+    val studioSettings by StudioSettingsManager.settings.collectAsStateWithLifecycle()
+    val isProfessionalUi = studioSettings.editorUiMode == EditorUiMode.PROFESSIONAL
     val currentTheme by ThemeManager.currentTheme.collectAsStateWithLifecycle()
     val activeThemeName by ThemeManager.activeThemeName.collectAsStateWithLifecycle()
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
 
     val canUndo by viewModel.canUndo.collectAsState()
     val canRedo by viewModel.canRedo.collectAsState()
@@ -180,6 +208,18 @@ fun EditorScreen(
     val hardwareAccelerationEnabled by viewModel.hardwareAccelerationEnabled.collectAsState()
     val previewRenderScale by viewModel.previewRenderScale.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    DisposableEffect(isProfessionalUi, context) {
+        val activity = context.findEditorActivity()
+        activity?.requestedOrientation = if (isProfessionalUi) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
 
     val timelineAudioPlayer = remember(context) { TimelineAudioPlayer(context) }
     DisposableEffect(timelineAudioPlayer) {
@@ -224,62 +264,92 @@ fun EditorScreen(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = palette.darkBg,
-        bottomBar = {
-            EditorBottomBar(
-                hasSelectedClip = selectedClip != null,
-                isSelectedClipLinked = resolvedTargetClip?.isLocked == true,
-                isSelectedClipReversed = selectedClip?.isReversed == true,
-                isTransformActive = activeToolTab == EditorToolTab.TRANSFORM,
-                is4kUpscaled = project.resolution == ExportResolution.UHD_4K,
-                isAiProcessing = isAiProcessing,
-                onOptionClick = { option ->
-                    when (option) {
-                        EditorDockOption.ADD -> viewModel.openAddLayerOnTab(AddLayerTab.MEDIA)
-                        EditorDockOption.LINK -> viewModel.toggleSelectedClipLink()
-                        EditorDockOption.LAYOUT -> viewModel.setShowLayoutDialog(true)
-                        EditorDockOption.REMOVE_BG -> viewModel.applyQuickRemoveBg(context)
-                        EditorDockOption.SPLIT_PARTS -> viewModel.setShowSplitPartsDialog(true)
-                        EditorDockOption.UPSCALE -> viewModel.setShowUpscaleDialog(true)
-                        EditorDockOption.COLORIZE -> viewModel.setToolTab(EditorToolTab.COLOR_GRADING)
-                        EditorDockOption.DEPTH_CLOUD -> viewModel.applyCloudDepthPass(context)
-                        EditorDockOption.EDIT -> viewModel.setToolTab(EditorToolTab.TIMELINE)
-                        EditorDockOption.EFFECTS -> viewModel.openEffectLibraryCategory("All")
-                        EditorDockOption.CAPTIONS -> viewModel.autoCaptionFromAudioTracks(context = context)
-                        EditorDockOption.FILTERS -> viewModel.openEffectLibraryCategory("Filters")
+    Box(modifier = modifier.fillMaxSize()) {
+        StudioWallpaperBackdrop()
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            bottomBar = {
+                if (!isProfessionalUi) {
+                    EditorBottomBar(
+                        hasSelectedClip = selectedClip != null,
+                        isSelectedClipLinked = resolvedTargetClip?.isLocked == true,
+                        isSelectedClipReversed = selectedClip?.isReversed == true,
+                        isTransformActive = activeToolTab == EditorToolTab.TRANSFORM,
+                        is4kUpscaled = project.resolution == ExportResolution.UHD_4K,
+                        isAiProcessing = isAiProcessing,
+                        onOptionClick = { option ->
+                            when (option) {
+                                EditorDockOption.ADD -> viewModel.openAddLayerOnTab(AddLayerTab.MEDIA)
+                                EditorDockOption.LINK -> viewModel.toggleSelectedClipLink()
+                                EditorDockOption.LAYOUT -> viewModel.setShowLayoutDialog(true)
+                                EditorDockOption.REMOVE_BG -> viewModel.applyQuickRemoveBg(context)
+                                EditorDockOption.SPLIT_PARTS -> viewModel.setShowSplitPartsDialog(true)
+                                EditorDockOption.UPSCALE -> viewModel.setShowUpscaleDialog(true)
+                                EditorDockOption.COLORIZE -> viewModel.setToolTab(EditorToolTab.COLOR_GRADING)
+                                EditorDockOption.DEPTH_CLOUD -> viewModel.applyCloudDepthPass(context)
+                                EditorDockOption.EDIT -> viewModel.setToolTab(EditorToolTab.TIMELINE)
+                                EditorDockOption.EFFECTS -> viewModel.openEffectLibraryCategory("All")
+                                EditorDockOption.CAPTIONS -> viewModel.autoCaptionFromAudioTracks(context = context)
+                                EditorDockOption.FILTERS -> viewModel.setShowFiltersDialog(true)
 
-                        // Clip-selected dock actions
-                        EditorDockOption.CLIP_SPLIT -> viewModel.splitActiveClipAtPlayhead()
-                        EditorDockOption.CLIP_TRANSFORM -> viewModel.setToolTab(EditorToolTab.TRANSFORM)
-                        EditorDockOption.CLIP_LAYER_UP -> viewModel.moveSelectedClipLayerUp()
-                        EditorDockOption.CLIP_VOLUME -> viewModel.setShowVolumeDialog(true)
-                        EditorDockOption.CLIP_ANIMATIONS -> viewModel.setShowAnimationsDialog(true)
-                        EditorDockOption.CLIP_EFFECTS -> viewModel.openEffectLibraryCategory("All")
-                        EditorDockOption.CLIP_DELETE -> viewModel.deleteSelectedClip()
-                        EditorDockOption.CLIP_SPEED -> viewModel.setToolTab(EditorToolTab.SPEED)
-                        EditorDockOption.CLIP_BEATS -> viewModel.setShowBeatsDialog(true)
-                        EditorDockOption.CLIP_CROP -> viewModel.setShowLayoutDialog(true)
-                        EditorDockOption.CLIP_DUPLICATE -> viewModel.duplicateSelectedClip()
-                        EditorDockOption.CLIP_REPLACE -> viewModel.openReplaceClipPicker()
-                        EditorDockOption.CLIP_FREEZE -> viewModel.freezeSelectedClipAtPlayhead()
-                        EditorDockOption.CLIP_REVERSE -> viewModel.toggleSelectedClipReverse()
-                        EditorDockOption.CLIP_UNLINK -> viewModel.unlinkSelectedClip()
-                    }
+                                // Clip-selected dock actions
+                                EditorDockOption.CLIP_SPLIT -> viewModel.splitActiveClipAtPlayhead()
+                                EditorDockOption.CLIP_TRANSFORM -> viewModel.setToolTab(EditorToolTab.TRANSFORM)
+                                EditorDockOption.CLIP_LAYER_UP -> viewModel.moveSelectedClipLayerUp()
+                                EditorDockOption.CLIP_VOLUME -> viewModel.setShowVolumeDialog(true)
+                                EditorDockOption.CLIP_ANIMATIONS -> viewModel.setShowAnimationsDialog(true)
+                                EditorDockOption.CLIP_EFFECTS -> viewModel.openEffectLibraryCategory("All")
+                                EditorDockOption.CLIP_DELETE -> viewModel.deleteSelectedClip()
+                                EditorDockOption.CLIP_SPEED -> viewModel.setToolTab(EditorToolTab.SPEED)
+                                EditorDockOption.CLIP_BEATS -> viewModel.setShowBeatsDialog(true)
+                                EditorDockOption.CLIP_CROP -> viewModel.setShowLayoutDialog(true)
+                                EditorDockOption.CLIP_DUPLICATE -> viewModel.duplicateSelectedClip()
+                                EditorDockOption.CLIP_REPLACE -> viewModel.openReplaceClipPicker()
+                                EditorDockOption.CLIP_FREEZE -> viewModel.freezeSelectedClipAtPlayhead()
+                                EditorDockOption.CLIP_REVERSE -> viewModel.toggleSelectedClipReverse()
+                                EditorDockOption.CLIP_UNLINK -> viewModel.unlinkSelectedClip()
+                            }
+                        }
+                    )
                 }
-            )
-        }
+            }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .then(
+                    if (isProfessionalUi) {
+                        Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             Column(
                 modifier = Modifier.fillMaxSize()
             ) {
-            // 1. Studio Top Navigation Bar (Primary row keeps Export always pinned on-screen; sub-row scrolls hub tools)
+            // 1. Studio Top Navigation Bar (Professional obsidian-violet header or Standard studio bar)
+            if (isProfessionalUi) {
+                ProfessionalTopWorkstationBar(
+                    project = project,
+                    canUndo = canUndo,
+                    canRedo = canRedo,
+                    lastUndoDesc = lastUndoDesc,
+                    lastRedoDesc = lastRedoDesc,
+                    onNavigateToLanding = onNavigateToLanding,
+                    onOpenProjectPicker = { viewModel.setShowProjectPicker(true) },
+                    onSelectResolution = { viewModel.setProjectResolution(it) },
+                    onSelectFrameRate = { viewModel.setProjectFrameRate(it) },
+                    onUndo = { viewModel.undo() },
+                    onRedo = { viewModel.redo() },
+                    onOpenThemes = { showThemePicker = true },
+                    onOpenMediaLibrary = { showVideoLibrarySheet = true },
+                    onOpenSettings = { showSettingsDialog = true },
+                    onExportClick = { viewModel.setShowExport(true) }
+                )
+            } else {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = palette.surface,
@@ -455,6 +525,31 @@ fun EditorScreen(
                             }
 
                             Surface(
+                                color = if (isProfessionalUi) palette.accentContainer else palette.surfaceVariant,
+                                shape = RoundedCornerShape(6.dp),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isProfessionalUi) palette.accentPrimary else palette.border
+                                ),
+                                modifier = Modifier
+                                    .clickable {
+                                        val nextMode = if (isProfessionalUi) EditorUiMode.STANDARD else EditorUiMode.PROFESSIONAL
+                                        StudioSettingsManager.setEditorUiMode(nextMode, context)
+                                    }
+                                    .testTag("editor_toggle_ui_mode_button")
+                            ) {
+                                Text(
+                                    text = if (isProfessionalUi) "PRO" else "STD",
+                                    color = if (isProfessionalUi) palette.onAccentContainer else palette.textSecondary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            Surface(
                                 color = palette.surfaceVariant,
                                 shape = RoundedCornerShape(6.dp),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
@@ -494,272 +589,306 @@ fun EditorScreen(
                         }
                     }
             }
+            }
 
-            // 2. Video Monitor Canvas (Preview Monitor with Direct Manipulation & Masks)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1.05f)
-            ) {
-                VideoMonitorCanvas(
+            if (isProfessionalUi) {
+                ProfessionalWorkspace(
+                    viewModel = viewModel,
                     project = project,
-                    currentTimeMsFlow = viewModel.playbackEngine.currentTimeMs,
                     selectedClipId = selectedClipId,
+                    selectedClip = selectedClip,
+                    resolvedTargetClip = resolvedTargetClip,
+                    activeToolTab = activeToolTab,
+                    activeProperty = activeProperty,
                     isPlaying = isPlaying,
                     showScopes = showScopes,
-                    onTogglePlay = { viewModel.togglePlay() },
-                    onStepFrame = { forward -> viewModel.stepFrame(forward) },
-                    onToggleScopes = { viewModel.toggleScopes() },
-                    onUpdateClipTransform = { clipId, panX, panY, zoom, rot ->
-                        viewModel.updateClipTransform(clipId, panX, panY, zoom, rot)
-                    },
-                    useProxies = useProxies,
+                    selectedScope = selectedScope,
+                    canUndo = canUndo,
+                    canRedo = canRedo,
+                    isMagneticSnapEnabled = isMagneticSnapEnabled,
                     ramPreviewEnabled = ramPreviewEnabled,
-                    renderPipeline = viewModel.renderPipeline,
+                    ramCacheProgress = ramCacheProgress,
+                    useProxies = useProxies,
                     hardwareAccelerationEnabled = hardwareAccelerationEnabled,
                     previewRenderScale = previewRenderScale,
                     playbackSpeed = playbackSpeed,
-                    ramTransformLookup = { timeMs, clipId -> viewModel.getCachedRamTransform(timeMs, clipId) },
-                    onCyclePreviewScale = { viewModel.cyclePreviewRenderScale() },
-                    modifier = Modifier.fillMaxSize()
+                    isCameraTracking = isCameraTracking,
+                    cameraTrackingStatus = cameraTrackingStatus,
+                    onOpenAdd3DModal = { showAdd3DModelDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
                 )
-
-                // Pro Scopes floating HUD overlay
-                if (showScopes) {
-                    val activeGrading = selectedClip?.colorGrading ?: project.masterColorGrading
-                    ScopesVisualizer(
-                        colorGradingSettings = activeGrading,
-                        selectedScope = selectedScope,
-                        onSelectScope = { viewModel.setScopeMode(it) },
-                        onClose = { viewModel.toggleScopes() },
-                        modifier = Modifier
-                            .fillMaxWidth(0.92f)
-                            .align(Alignment.TopCenter)
-                            .padding(top = 10.dp)
-                    )
-                }
-            }
-
-            // 3. Mode Switcher Tabs (Timeline, Keyframe Graph, Text, Speed, Track, Color, 3D, Null & Cam)
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp),
-                color = palette.surface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
-            ) {
-                ScrollableTabRow(
-                    selectedTabIndex = activeToolTab.ordinal,
-                    containerColor = palette.surface,
-                    contentColor = palette.accentPrimary,
-                    edgePadding = 8.dp,
-                    indicator = { tabPositions ->
-                        TabRowDefaults.SecondaryIndicator(
-                            modifier = Modifier.tabIndicatorOffset(tabPositions[activeToolTab.ordinal]),
-                            color = palette.accentPrimary,
-                            height = 2.dp
-                        )
-                    },
-                    divider = {}
+            } else {
+                // 2. Video Monitor Canvas (Preview Monitor with Direct Manipulation & Masks)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1.05f)
                 ) {
-                    EditorToolTab.values().forEach { tab ->
-                        val isSelected = tab == activeToolTab
-                        Tab(
-                            selected = isSelected,
-                            onClick = { viewModel.setToolTab(tab) },
-                            modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
-                            text = {
-                                Text(
-                                    text = tab.label,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) palette.accentPrimary else palette.textSecondary
-                                )
-                            }
+                    VideoMonitorCanvas(
+                        project = project,
+                        currentTimeMsFlow = viewModel.playbackEngine.currentTimeMs,
+                        selectedClipId = selectedClipId,
+                        isPlaying = isPlaying,
+                        showScopes = showScopes,
+                        onTogglePlay = { viewModel.togglePlay() },
+                        onStepFrame = { forward -> viewModel.stepFrame(forward) },
+                        onToggleScopes = { viewModel.toggleScopes() },
+                        onUpdateClipTransform = { clipId, panX, panY, zoom, rot ->
+                            viewModel.updateClipTransform(clipId, panX, panY, zoom, rot)
+                        },
+                        useProxies = useProxies,
+                        ramPreviewEnabled = ramPreviewEnabled,
+                        renderPipeline = viewModel.renderPipeline,
+                        hardwareAccelerationEnabled = hardwareAccelerationEnabled,
+                        previewRenderScale = previewRenderScale,
+                        playbackSpeed = playbackSpeed,
+                        ramTransformLookup = { timeMs, clipId -> viewModel.getCachedRamTransform(timeMs, clipId) },
+                        onCyclePreviewScale = { viewModel.cyclePreviewRenderScale() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    // Pro Scopes floating HUD overlay
+                    if (showScopes) {
+                        val activeGrading = selectedClip?.colorGrading ?: project.masterColorGrading
+                        ScopesVisualizer(
+                            colorGradingSettings = activeGrading,
+                            selectedScope = selectedScope,
+                            onSelectScope = { viewModel.setScopeMode(it) },
+                            onClose = { viewModel.toggleScopes() },
+                            modifier = Modifier
+                                .fillMaxWidth(0.92f)
+                                .align(Alignment.TopCenter)
+                                .padding(top = 10.dp)
                         )
                     }
                 }
-            }
 
-            // 4. Mode Content Workspace
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1.15f)
-                    .background(palette.darkBg)
-            ) {
-                when (activeToolTab) {
-                    EditorToolTab.TIMELINE -> {
-                        TimelineView(
-                            project = project,
-                            currentTimeMsFlow = viewModel.playbackEngine.currentTimeMs,
-                            selectedClipId = selectedClipId,
-                            activeProperty = activeProperty,
-                            isPlaying = isPlaying,
-                            onTogglePlay = { viewModel.togglePlay() },
-                            canUndo = canUndo,
-                            canRedo = canRedo,
-                            onUndo = { viewModel.undo() },
-                            onRedo = { viewModel.redo() },
-                            onSeek = { viewModel.seek(it) },
-                            onSelectClip = { viewModel.selectClip(it) },
-                            onSelectProperty = { viewModel.setActiveProperty(it) },
-                            onSplitClip = { id, time -> viewModel.splitClip(id, time) },
-                            onDuplicateClip = { id -> viewModel.duplicateClip(id) },
-                            onDeleteClip = { id -> viewModel.deleteClip(id) },
-                            onToggleKeyframe = {
-                                if (activeProperty == AnimatableProperty.POSITION_X || activeProperty == AnimatableProperty.POSITION_Y) {
-                                    viewModel.toggleMoveKeyframe()
-                                } else if (activeProperty == AnimatableProperty.PIVOT_X || activeProperty == AnimatableProperty.PIVOT_Y) {
-                                    viewModel.togglePivotKeyframe()
-                                } else {
-                                    viewModel.toggleKeyframeOnSelectedClip()
+                // 3. Mode Switcher Tabs (Timeline, Keyframe Graph, Text, Speed, Track, Color, 3D, Null & Cam)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp),
+                    color = palette.surface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
+                ) {
+                    ScrollableTabRow(
+                        selectedTabIndex = activeToolTab.ordinal,
+                        containerColor = palette.surface,
+                        contentColor = palette.accentPrimary,
+                        edgePadding = 8.dp,
+                        indicator = { tabPositions ->
+                            TabRowDefaults.SecondaryIndicator(
+                                modifier = Modifier.tabIndicatorOffset(tabPositions[activeToolTab.ordinal]),
+                                color = palette.accentPrimary,
+                                height = 2.dp
+                            )
+                        },
+                        divider = {}
+                    ) {
+                        EditorToolTab.values().forEach { tab ->
+                            val isSelected = tab == activeToolTab
+                            Tab(
+                                selected = isSelected,
+                                onClick = { viewModel.setToolTab(tab) },
+                                modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
+                                text = {
+                                    Text(
+                                        text = tab.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) palette.accentPrimary else palette.textSecondary
+                                    )
                                 }
-                            },
-                            onAddClipRequested = { viewModel.setShowAddLayer(true) },
-                            onRecordVoiceOverRequested = { viewModel.setShowVoiceOverSheet(true) },
-                            isMagneticSnapEnabled = isMagneticSnapEnabled,
-                            onToggleMagneticSnap = { viewModel.toggleMagneticSnap() },
-                            ramPreviewEnabled = ramPreviewEnabled,
-                            ramCacheProgress = ramCacheProgress,
-                            onToggleRamPreview = { viewModel.toggleRamPreview() },
-                            onMoveClip = { id, newStartMs -> viewModel.moveClipWithMagneticSnap(id, newStartMs) },
-                            onOpenTransitionEditor = { id -> viewModel.openTransitionEditor(id) },
-                            onMoveTrackUp = { id -> viewModel.moveTrackUp(id) },
-                            onMoveTrackDown = { id -> viewModel.moveTrackDown(id) },
-                            onMoveClipLayerUp = { id -> viewModel.moveClipLayerUp(id) },
-                            onMoveClipLayerDown = { id -> viewModel.moveClipLayerDown(id) },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                            )
+                        }
                     }
-                    EditorToolTab.TRANSFORM -> {
-                        val transformTimeMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
-                        MoveTransformPanel(
-                            selectedClip = selectedClip ?: resolvedTargetClip,
-                            currentTimeMs = transformTimeMs,
-                            onSetMoveValues = { x, y, z -> viewModel.setMovePosition(x, y, z) },
-                            onSetRotationValue = { deg -> viewModel.setRotationValue(deg) },
-                            onSetScaleValues = { sx, sy -> viewModel.setScaleValues(sx, sy) },
-                            onSetSkewValues = { sx, sy -> viewModel.setSkewValues(sx, sy) },
-                            onToggleKeyframe = { mode -> viewModel.toggleTransformPadKeyframe(mode) },
-                            onResetMode = { mode -> viewModel.resetTransformPadMode(mode) },
-                            onOpenTimeline = { viewModel.setToolTab(EditorToolTab.TIMELINE) },
-                            modifier = Modifier.fillMaxSize(),
-                            onAdjustMoveDelta = { dx, dy, dz -> viewModel.adjustMoveDelta(dx, dy, dz) },
-                            onAdjustRotationDelta = { deltaDeg -> viewModel.adjustRotationDelta(deltaDeg) },
-                            onAdjustScaleFactor = { fx, fy, linked -> viewModel.adjustScaleFactor(fx, fy, linked) },
-                            onAdjustSkewDelta = { dSkewX, dSkewY -> viewModel.adjustSkewDelta(dSkewX, dSkewY) }
-                        )
-                    }
-                    EditorToolTab.KEYFRAMES -> {
-                        if (selectedClip != null) {
-                            val kfTimeMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
-                            KeyframeGraphEditor(
-                                clip = selectedClip,
-                                currentTimeMs = kfTimeMs,
-                                selectedProperty = activeProperty,
+                }
+
+                // 4. Mode Content Workspace
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1.15f)
+                        .background(palette.darkBg.copy(alpha = if (uiConfig.backgroundImageUri != null) 0.58f else 1f))
+                ) {
+                    when (activeToolTab) {
+                        EditorToolTab.TIMELINE -> {
+                            TimelineView(
+                                project = project,
+                                currentTimeMsFlow = viewModel.playbackEngine.currentTimeMs,
+                                selectedClipId = selectedClipId,
+                                activeProperty = activeProperty,
+                                isPlaying = isPlaying,
+                                onTogglePlay = { viewModel.togglePlay() },
+                                canUndo = canUndo,
+                                canRedo = canRedo,
+                                onUndo = { viewModel.undo() },
+                                onRedo = { viewModel.redo() },
+                                onSeek = { viewModel.seek(it) },
+                                onSelectClip = { viewModel.selectClip(it) },
                                 onSelectProperty = { viewModel.setActiveProperty(it) },
-                                onToggleKeyframe = { viewModel.toggleKeyframeOnSelectedClip() },
-                                onDeleteKeyframe = { prop, kfId -> viewModel.deleteKeyframe(prop, kfId) },
-                                onClearTrack = { prop -> viewModel.clearKeyframesForProperty(prop) },
-                                onJumpToKeyframe = { next -> viewModel.jumpToAdjacentKeyframe(next) },
-                                onSeekInClip = { timeMs -> viewModel.seek(timeMs) },
-                                onUpdateEasing = { prop, kfId, easing ->
-                                    viewModel.updateKeyframeEasing(prop, kfId, easing)
+                                onSplitClip = { id, time -> viewModel.splitClip(id, time) },
+                                onDuplicateClip = { id -> viewModel.duplicateClip(id) },
+                                onDeleteClip = { id -> viewModel.deleteClip(id) },
+                                onToggleKeyframe = {
+                                    if (activeProperty == AnimatableProperty.POSITION_X || activeProperty == AnimatableProperty.POSITION_Y) {
+                                        viewModel.toggleMoveKeyframe()
+                                    } else if (activeProperty == AnimatableProperty.PIVOT_X || activeProperty == AnimatableProperty.PIVOT_Y) {
+                                        viewModel.togglePivotKeyframe()
+                                    } else {
+                                        viewModel.toggleKeyframeOnSelectedClip()
+                                    }
                                 },
-                                onUpdateValue = { prop, newVal ->
-                                    viewModel.updatePropertyValue(prop, newVal)
+                                onAddClipRequested = { viewModel.setShowAddLayer(true) },
+                                onRecordVoiceOverRequested = { viewModel.setShowVoiceOverSheet(true) },
+                                isMagneticSnapEnabled = isMagneticSnapEnabled,
+                                onToggleMagneticSnap = { viewModel.toggleMagneticSnap() },
+                                ramPreviewEnabled = ramPreviewEnabled,
+                                ramCacheProgress = ramCacheProgress,
+                                onToggleRamPreview = { viewModel.toggleRamPreview() },
+                                onMoveClip = { id, newStartMs -> viewModel.moveClipWithMagneticSnap(id, newStartMs) },
+                                onOpenTransitionEditor = { id -> viewModel.openTransitionEditor(id) },
+                                onMoveTrackUp = { id -> viewModel.moveTrackUp(id) },
+                                onMoveTrackDown = { id -> viewModel.moveTrackDown(id) },
+                                onMoveClipLayerUp = { id -> viewModel.moveClipLayerUp(id) },
+                                onMoveClipLayerDown = { id -> viewModel.moveClipLayerDown(id) },
+                                onRenameTrack = { id, newName -> viewModel.renameTrack(id, newName) },
+                                onDeleteTrack = { id -> viewModel.deleteTrack(id) },
+                                onMoveClipTiming = { id, s, d -> viewModel.moveClipTimingFromOptions(id, s, d) },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        EditorToolTab.TRANSFORM -> {
+                            val transformTimeMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
+                            MoveTransformPanel(
+                                selectedClip = selectedClip ?: resolvedTargetClip,
+                                currentTimeMs = transformTimeMs,
+                                onSetMoveValues = { x, y, z -> viewModel.setMovePosition(x, y, z) },
+                                onSetRotationValue = { deg -> viewModel.setRotationValue(deg) },
+                                onSetScaleValues = { sx, sy -> viewModel.setScaleValues(sx, sy) },
+                                onSetSkewValues = { sx, sy -> viewModel.setSkewValues(sx, sy) },
+                                onToggleKeyframe = { mode -> viewModel.toggleTransformPadKeyframe(mode) },
+                                onResetMode = { mode -> viewModel.resetTransformPadMode(mode) },
+                                onOpenTimeline = { viewModel.setToolTab(EditorToolTab.TIMELINE) },
+                                modifier = Modifier.fillMaxSize(),
+                                onAdjustMoveDelta = { dx, dy, dz -> viewModel.adjustMoveDelta(dx, dy, dz) },
+                                onAdjustRotationDelta = { deltaDeg -> viewModel.adjustRotationDelta(deltaDeg) },
+                                onAdjustScaleFactor = { fx, fy, linked -> viewModel.adjustScaleFactor(fx, fy, linked) },
+                                onAdjustSkewDelta = { dSkewX, dSkewY -> viewModel.adjustSkewDelta(dSkewX, dSkewY) }
+                            )
+                        }
+                        EditorToolTab.KEYFRAMES -> {
+                            if (selectedClip != null) {
+                                val kfTimeMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
+                                KeyframeGraphEditor(
+                                    clip = selectedClip,
+                                    currentTimeMs = kfTimeMs,
+                                    selectedProperty = activeProperty,
+                                    onSelectProperty = { viewModel.setActiveProperty(it) },
+                                    onToggleKeyframe = { viewModel.toggleKeyframeOnSelectedClip() },
+                                    onDeleteKeyframe = { prop, kfId -> viewModel.deleteKeyframe(prop, kfId) },
+                                    onClearTrack = { prop -> viewModel.clearKeyframesForProperty(prop) },
+                                    onJumpToKeyframe = { next -> viewModel.jumpToAdjacentKeyframe(next) },
+                                    onSeekInClip = { timeMs -> viewModel.seek(timeMs) },
+                                    onUpdateEasing = { prop, kfId, easing ->
+                                        viewModel.updateKeyframeEasing(prop, kfId, easing)
+                                    },
+                                    onUpdateValue = { prop, newVal ->
+                                        viewModel.updatePropertyValue(prop, newVal)
+                                    },
+                                    onToggleMoveKeyframe = { viewModel.toggleMoveKeyframe() },
+                                    onDeleteMoveKeyframeAtTime = { targetTimeMs ->
+                                        viewModel.seek(targetTimeMs)
+                                        viewModel.deleteMoveKeyframeAtPlayhead()
+                                    },
+                                    onClearMoveKeyframes = { viewModel.clearMoveKeyframes() },
+                                    onUpdateMoveEasing = { relTimeMs, easing ->
+                                        viewModel.updateMoveKeyframeEasing(relTimeMs, easing)
+                                    },
+                                    onUpdateMoveValues = { x, y ->
+                                        viewModel.setMovePosition(x, y)
+                                    },
+                                    onTogglePivotKeyframe = { viewModel.togglePivotKeyframe() },
+                                    onDeletePivotKeyframeAtTime = { targetTimeMs ->
+                                        viewModel.seek(targetTimeMs)
+                                        viewModel.deletePivotKeyframeAtPlayhead()
+                                    },
+                                    onClearPivotKeyframes = { viewModel.clearPivotKeyframes() },
+                                    onUpdatePivotEasing = { relTimeMs, easing ->
+                                        viewModel.updatePivotKeyframeEasing(relTimeMs, easing)
+                                    },
+                                    onUpdatePivotValues = { px, py ->
+                                        viewModel.setPivotPosition(px, py)
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Select a clip on the timeline to edit keyframe curves",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = palette.textMuted
+                                    )
+                                }
+                            }
+                        }
+                        EditorToolTab.SPEED -> {
+                            ClipSpeedPanel(
+                                selectedClip = selectedClip ?: resolvedTargetClip,
+                                onApplySpeed = { speed, preservePitch, reversed, adjustDur ->
+                                    viewModel.updateClipSpeed(speed, preservePitch, reversed, adjustDur)
                                 },
-                                onToggleMoveKeyframe = { viewModel.toggleMoveKeyframe() },
-                                onDeleteMoveKeyframeAtTime = { targetTimeMs ->
-                                    viewModel.seek(targetTimeMs)
-                                    viewModel.deleteMoveKeyframeAtPlayhead()
-                                },
-                                onClearMoveKeyframes = { viewModel.clearMoveKeyframes() },
-                                onUpdateMoveEasing = { relTimeMs, easing ->
-                                    viewModel.updateMoveKeyframeEasing(relTimeMs, easing)
-                                },
-                                onUpdateMoveValues = { x, y ->
-                                    viewModel.setMovePosition(x, y)
-                                },
-                                onTogglePivotKeyframe = { viewModel.togglePivotKeyframe() },
-                                onDeletePivotKeyframeAtTime = { targetTimeMs ->
-                                    viewModel.seek(targetTimeMs)
-                                    viewModel.deletePivotKeyframeAtPlayhead()
-                                },
-                                onClearPivotKeyframes = { viewModel.clearPivotKeyframes() },
-                                onUpdatePivotEasing = { relTimeMs, easing ->
-                                    viewModel.updatePivotKeyframeEasing(relTimeMs, easing)
-                                },
-                                onUpdatePivotValues = { px, py ->
-                                    viewModel.setPivotPosition(px, py)
+                                onApplySpeedRamp = { points -> viewModel.updateClipSpeedRamp(points) },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        EditorToolTab.CAMERA_TRACK -> {
+                            CameraTrackerPanel(
+                                project = project,
+                                selectedClip = selectedClip ?: resolvedTargetClip,
+                                isTracking = isCameraTracking,
+                                statusMessage = cameraTrackingStatus,
+                                onRunTracking = { srcId, tgtId, rx, ry, applyPos, applyScale, stabilize ->
+                                    viewModel.runCameraTracking(
+                                        context = context,
+                                        sourceClipId = srcId,
+                                        targetClipId = tgtId,
+                                        roiNormX = rx,
+                                        roiNormY = ry,
+                                        applyTranslation = applyPos,
+                                        applyScale = applyScale,
+                                        stabilizeMode = stabilize
+                                    )
                                 },
                                 modifier = Modifier.fillMaxSize()
                             )
-                        } else {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Select a clip on the timeline to edit keyframe curves",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.textMuted
-                                )
-                            }
                         }
-                    }
-                    EditorToolTab.SPEED -> {
-                        ClipSpeedPanel(
-                            selectedClip = selectedClip ?: resolvedTargetClip,
-                            onApplySpeed = { speed, preservePitch, reversed, adjustDur ->
-                                viewModel.updateClipSpeed(speed, preservePitch, reversed, adjustDur)
-                            },
-                            onApplySpeedRamp = { points -> viewModel.updateClipSpeedRamp(points) },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    EditorToolTab.CAMERA_TRACK -> {
-                        CameraTrackerPanel(
-                            project = project,
-                            selectedClip = selectedClip ?: resolvedTargetClip,
-                            isTracking = isCameraTracking,
-                            statusMessage = cameraTrackingStatus,
-                            onRunTracking = { srcId, tgtId, rx, ry, applyPos, applyScale, stabilize ->
-                                viewModel.runCameraTracking(
-                                    context = context,
-                                    sourceClipId = srcId,
-                                    targetClipId = tgtId,
-                                    roiNormX = rx,
-                                    roiNormY = ry,
-                                    applyTranslation = applyPos,
-                                    applyScale = applyScale,
-                                    stabilizeMode = stabilize
-                                )
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    EditorToolTab.COLOR_GRADING -> {
-                        val activeGrading = selectedClip?.colorGrading ?: project.masterColorGrading
-                        ColorGradingMainPanel(
-                            settings = activeGrading,
-                            onUpdateSettings = { viewModel.updateColorGrading(it) },
-                            onOpenAiColorist = { viewModel.openAiStudioAtTab(1) },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    EditorToolTab.MODEL_3D -> {
-                        val modelTimeMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
-                        Model3DEditorPanel(
-                            selectedClip = selectedClip,
-                            currentTimeMs = modelTimeMs,
-                            onUpdateModel3D = { clipId, cfg -> viewModel.updateClipModel3D(clipId, cfg) },
-                            onUpdateKeyframeProperty = { prop, newVal -> viewModel.updatePropertyValue(prop, newVal) },
-                            onToggleKeyframeProperty = { prop -> viewModel.toggleKeyframeForProperty(prop) },
-                            onOpenAdd3DModal = { showAdd3DModelDialog = true },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        EditorToolTab.COLOR_GRADING -> {
+                            val activeGrading = selectedClip?.colorGrading ?: project.masterColorGrading
+                            ColorGradingMainPanel(
+                                settings = activeGrading,
+                                onUpdateSettings = { viewModel.updateColorGrading(it) },
+                                onOpenAiColorist = { viewModel.setShowAiColorizeDialog(true) },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        EditorToolTab.MODEL_3D -> {
+                            val modelTimeMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
+                            Model3DEditorPanel(
+                                selectedClip = selectedClip,
+                                currentTimeMs = modelTimeMs,
+                                onUpdateModel3D = { clipId, cfg -> viewModel.updateClipModel3D(clipId, cfg) },
+                                onUpdateKeyframeProperty = { prop, newVal -> viewModel.updatePropertyValue(prop, newVal) },
+                                onToggleKeyframeProperty = { prop -> viewModel.toggleKeyframeForProperty(prop) },
+                                onOpenAdd3DModal = { showAdd3DModelDialog = true },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -808,7 +937,7 @@ fun EditorScreen(
 
             // Floating Processing HUD (Remove BG & Depth Cloud)
             AnimatedVisibility(
-                visible = isAiProcessing && !showUpscaleDialog,
+                visible = isAiProcessing && !showUpscaleDialog && !showAiColorizeDialog,
                 enter = fadeIn() + slideInVertically(initialOffsetY = { -20 }),
                 exit = fadeOut() + slideOutVertically(targetOffsetY = { -20 }),
                 modifier = Modifier
@@ -891,6 +1020,32 @@ fun EditorScreen(
                 onAutoCaptionAudio = {
                     viewModel.setShowAddLayer(false)
                     viewModel.autoCaptionFromAudioTracks(context = context)
+                },
+                newgroundsTracks = newgroundsTracks,
+                isNewgroundsLoading = isNewgroundsLoading,
+                newgroundsError = newgroundsError,
+                newgroundsDownloadingProgress = newgroundsDownloadingProgress,
+                downloadedNewgroundsUris = downloadedNewgroundsUris,
+                onSearchNewgrounds = { q -> viewModel.searchNewgroundsAudio(q) },
+                onPreviewNewgrounds = { track -> viewModel.previewNewgroundsTrack(context, track) },
+                onDownloadNewgrounds = { track, importToTimeline ->
+                    viewModel.downloadAndImportNewgroundsTrack(context, track, importToTimeline)
+                }
+            )
+        }
+
+        if (showMusicLibrarySheet) {
+            MusicLibrarySheet(
+                tracks = musicTracks,
+                isPlayingPreview = isPlayingMusicPreview,
+                currentPreviewTrackId = currentMusicPreviewTrackId,
+                previewProgress = musicPreviewProgress,
+                onPlayPreview = { track -> viewModel.playMusicPreview(track) },
+                onStopPreview = { viewModel.stopMusicPreview() },
+                onImportTrack = { track -> viewModel.importMusicTrackToTimeline(track) },
+                onDismiss = {
+                    viewModel.stopMusicPreview()
+                    viewModel.setShowMusicLibrary(false)
                 }
             )
         }
@@ -906,18 +1061,39 @@ fun EditorScreen(
         }
 
         if (showEffectLibrarySheet) {
+            val fxTarget = selectedClip ?: resolvedTargetClip
+            val fxPlayheadOffsetMs = fxTarget?.let {
+                (viewModel.playbackEngine.currentTimeMs.value - it.startTimeMs).coerceIn(0L, it.durationMs)
+            } ?: 0L
             EffectLibraryDialog(
                 favoriteIds = favoriteEffectIds,
                 initialCategory = initialEffectCategory,
-                activeEffects = (selectedClip ?: resolvedTargetClip)?.effects.orEmpty(),
-                selectedClipTitle = (selectedClip ?: resolvedTargetClip)?.title,
+                activeEffects = fxTarget?.effects.orEmpty(),
+                selectedClipTitle = fxTarget?.title,
+                clipDurationMs = fxTarget?.durationMs ?: 5000L,
+                clipPlayheadOffsetMs = fxPlayheadOffsetMs,
                 onUpdateEffect = { viewModel.updateEffect(it) },
                 onDeleteEffect = { viewModel.deleteEffect(it) },
                 onToggleFavorite = { viewModel.toggleFavoriteEffect(it) },
                 onSelectEffect = { preset ->
                     viewModel.addEffectPreset(preset)
                 },
+                onMoveEffectOrder = { fxId, up -> viewModel.reorderEffect(fxId, up) },
+                onMoveEffectWindow = { fxId, startMs, durMs -> viewModel.moveEffectWindow(fxId, startMs, durMs) },
                 onDismiss = { viewModel.setShowEffectLibrary(false) }
+            )
+        }
+
+        if (showFiltersDialog) {
+            val filterTarget = selectedClip ?: resolvedTargetClip
+            val currentGrading = filterTarget?.colorGrading ?: project.masterColorGrading
+            OpticalFiltersDialog(
+                currentSettings = currentGrading,
+                targetClipTitle = filterTarget?.title,
+                onApplyFilter = { settings, label ->
+                    viewModel.applyOpticalFilterPreset(settings, label)
+                },
+                onDismiss = { viewModel.setShowFiltersDialog(false) }
             )
         }
 
@@ -1001,24 +1177,17 @@ fun EditorScreen(
             )
         }
 
-        if (showAiStudioModal) {
-            AiStudioModal(
-                selectedClip = selectedClip ?: resolvedTargetClip,
+        if (showAiColorizeDialog) {
+            val colorTarget = selectedClip ?: resolvedTargetClip
+            AiColorizeDialog(
+                selectedClipTitle = colorTarget?.title,
                 isProcessing = isAiProcessing,
                 statusMessage = aiStatusMessage,
                 successFeedback = aiSuccessFeedback,
-                onApplyCutout = { clipId, subject, mode, feather, expansion ->
-                    viewModel.applyAiCutout(clipId, subject, mode, feather, expansion, context)
+                onApplyColorGrade = { moodPrompt ->
+                    viewModel.applyAiColorGrade(colorTarget?.id, moodPrompt, context)
                 },
-                onApplyColorGrade = { clipId, moodPrompt ->
-                    viewModel.applyAiColorGrade(clipId, moodPrompt, context)
-                },
-                onApplyCaptions = { sceneDesc, styleTheme ->
-                    viewModel.applyAiCaptions(sceneDesc, styleTheme, context)
-                },
-                onClearFeedback = { viewModel.clearAiFeedback() },
-                onDismiss = { viewModel.setShowAiStudioModal(false) },
-                initialTab = aiStudioInitialTab
+                onDismiss = { viewModel.setShowAiColorizeDialog(false) }
             )
         }
 
@@ -1091,6 +1260,7 @@ fun EditorScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -1102,17 +1272,19 @@ private fun ProjectListDialog(
     onDismiss: () -> Unit
 ) {
     val palette = com.example.ui.theme.studioPalette()
+    val uiConfig = com.example.ui.theme.studioUiConfig()
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, palette.border, RoundedCornerShape(16.dp)),
-            color = palette.darkBg
+                .clip(uiConfig.cardShape)
+                .border(uiConfig.uiStyle.borderWidthDp.dp, palette.border, uiConfig.cardShape),
+            color = palette.surface.copy(alpha = 1f),
+            shape = uiConfig.cardShape
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "NovaCut Projects",
+                    text = "Supernova Projects",
                     style = MaterialTheme.typography.titleMedium,
                     color = palette.textPrimary,
                     fontWeight = FontWeight.Bold
@@ -1130,7 +1302,7 @@ private fun ProjectListDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 260.dp)
+                            .heightIn(max = 220.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
                         projects.forEach { proj ->
@@ -1139,10 +1311,15 @@ private fun ProjectListDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .border(1.dp, if (isSel) palette.accentPrimary else palette.border, RoundedCornerShape(8.dp))
+                                    .clip(uiConfig.buttonShape)
+                                    .border(
+                                        uiConfig.uiStyle.borderWidthDp.dp,
+                                        if (isSel) palette.accentPrimary else palette.border,
+                                        uiConfig.buttonShape
+                                    )
                                     .clickable { onSelectProject(proj.id) },
-                                color = if (isSel) palette.accentPrimary.copy(alpha = 0.2f) else palette.surfaceVariant
+                                color = if (isSel) palette.accentPrimary.copy(alpha = 0.2f) else palette.surfaceVariant,
+                                shape = uiConfig.buttonShape
                             ) {
                                 Row(
                                     modifier = Modifier.padding(10.dp),
@@ -1178,16 +1355,22 @@ private fun ProjectListDialog(
                             com.example.data.StudioSettingsManager.settings.value.defaultAspectRatio
                         )
                     },
-                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                    modifier = Modifier.fillMaxWidth().height(uiConfig.scaledDp(42f)),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.accentPrimary,
                         contentColor = palette.onAccentPrimary
                     ),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = uiConfig.buttonShape
                 ) {
                     Text("+ Create New Project", fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
+}
+
+private tailrec fun Context.findEditorActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findEditorActivity()
+    else -> null
 }

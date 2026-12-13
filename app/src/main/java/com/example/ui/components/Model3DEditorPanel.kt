@@ -150,7 +150,7 @@ fun Model3DEditorPanel(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(palette.darkBg)
+                .background(Color.Transparent)
                 .padding(16.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -181,13 +181,12 @@ fun Model3DEditorPanel(
 
     val baseCfg = selectedClip.model3dConfig
     val liveCfg = KeyframeEvaluator.evaluateModel3D(selectedClip, currentTimeMs) ?: baseCfg
-    val swatches = listOf(0xFF00E5FF, 0xFF10E878, 0xFFD580FF, 0xFFFFB020, 0xFFFF4D6D, 0xFFF1F5F9)
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .background(palette.darkBg)
+            .background(Color.Transparent)
             .padding(10.dp)
             .testTag("model_3d_editor_panel"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -363,11 +362,11 @@ fun Model3DEditorPanel(
             )
         }
 
-        // Keyframeable 3D Transform Sliders
+        // Keyframeable 3D Transform Sliders (unrestricted 360° axes)
         Keyframe3DSliderRow(
             label = "Pitch X",
             value = liveCfg.rotationX,
-            range = -180f..180f,
+            range = -360f..360f,
             unit = "°",
             hasKf = selectedClip.hasKeyframeAt(AnimatableProperty.ROTATION_X_3D, currentTimeMs),
             onValueChange = { onUpdateKeyframeProperty(AnimatableProperty.ROTATION_X_3D, it) },
@@ -376,7 +375,7 @@ fun Model3DEditorPanel(
         Keyframe3DSliderRow(
             label = "Yaw Y",
             value = liveCfg.rotationY,
-            range = -180f..180f,
+            range = -360f..360f,
             unit = "°",
             hasKf = selectedClip.hasKeyframeAt(AnimatableProperty.ROTATION_Y_3D, currentTimeMs),
             onValueChange = { onUpdateKeyframeProperty(AnimatableProperty.ROTATION_Y_3D, it) },
@@ -385,7 +384,7 @@ fun Model3DEditorPanel(
         Keyframe3DSliderRow(
             label = "Roll Z",
             value = liveCfg.rotationZ,
-            range = -180f..180f,
+            range = -360f..360f,
             unit = "°",
             hasKf = selectedClip.hasKeyframeAt(AnimatableProperty.ROTATION_Z_3D, currentTimeMs),
             onValueChange = { onUpdateKeyframeProperty(AnimatableProperty.ROTATION_Z_3D, it) },
@@ -465,34 +464,53 @@ fun Model3DEditorPanel(
             }
         }
 
-        // Material Color + Scale + Light Controls
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Color", color = palette.textSecondary, fontSize = 10.sp)
-            swatches.forEach { hex ->
-                val selected = hex == baseCfg.materialColorHex
-                Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(Color(hex))
-                        .border(2.dp, if (selected) palette.accentPrimary else palette.border, CircleShape)
-                        .clickable { onUpdateModel3D(selectedClip.id, baseCfg.copy(materialColorHex = hex)) }
-                )
-            }
-        }
+        // Material & Edge Color + Scale + Stretch + Light Controls
+        Color3DPickerSection(
+            materialColorHex = baseCfg.materialColorHex,
+            onMaterialColorChange = { onUpdateModel3D(selectedClip.id, baseCfg.copy(materialColorHex = it)) },
+            edgeColorHex = baseCfg.edgeColorHex,
+            onEdgeColorChange = { onUpdateModel3D(selectedClip.id, baseCfg.copy(edgeColorHex = it)) },
+            testTagPrefix = "panel_3d_color"
+        )
 
         Keyframe3DSliderRow(
             label = "3D Scale",
             value = baseCfg.modelScale,
-            range = 0.3f..2.8f,
+            range = 0.1f..6.0f,
             unit = "x",
             hasKf = false,
             showKfButton = false,
             onValueChange = { onUpdateModel3D(selectedClip.id, baseCfg.copy(modelScale = it)) },
+            onToggleKf = {}
+        )
+        Keyframe3DSliderRow(
+            label = "Stretch X",
+            value = baseCfg.scaleX,
+            range = 0.2f..4.0f,
+            unit = "x",
+            hasKf = false,
+            showKfButton = false,
+            onValueChange = { onUpdateModel3D(selectedClip.id, baseCfg.copy(scaleX = it)) },
+            onToggleKf = {}
+        )
+        Keyframe3DSliderRow(
+            label = "Stretch Y",
+            value = baseCfg.scaleY,
+            range = 0.2f..4.0f,
+            unit = "x",
+            hasKf = false,
+            showKfButton = false,
+            onValueChange = { onUpdateModel3D(selectedClip.id, baseCfg.copy(scaleY = it)) },
+            onToggleKf = {}
+        )
+        Keyframe3DSliderRow(
+            label = "Stretch Z",
+            value = baseCfg.scaleZ,
+            range = 0.2f..4.0f,
+            unit = "x",
+            hasKf = false,
+            showKfButton = false,
+            onValueChange = { onUpdateModel3D(selectedClip.id, baseCfg.copy(scaleZ = it)) },
             onToggleKf = {}
         )
         Keyframe3DSliderRow(

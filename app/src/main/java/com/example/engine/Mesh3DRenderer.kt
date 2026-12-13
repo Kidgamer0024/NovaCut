@@ -47,6 +47,124 @@ object Mesh3DRenderer {
         val shade: Float
     )
 
+    fun DrawScope.drawBlenderViewportEnvironment(
+        viewportSize: Float,
+        cameraPitchDeg: Float,
+        cameraYawDeg: Float,
+        fovDegrees: Float = 45f
+    ) {
+        val rx = Math.toRadians(cameraPitchDeg.toDouble()).toFloat()
+        val ry = Math.toRadians(cameraYawDeg.toDouble()).toFloat()
+        val cosX = cos(rx); val sinX = sin(rx)
+        val cosY = cos(ry); val sinY = sin(ry)
+
+        val fovRad = Math.toRadians(fovDegrees.coerceIn(20f, 110f).toDouble()).toFloat()
+        val focal = 1f / tan(fovRad * 0.5f).coerceAtLeast(0.15f)
+        val camDist = 3.6f
+        val pixelScale = viewportSize * 0.34f * focal
+
+        fun project(wx: Float, wy: Float, wz: Float): Pair<Float, Float>? {
+            val y1 = wy * cosX - wz * sinX
+            val z1 = wy * sinX + wz * cosX
+            val x2 = wx * cosY + z1 * sinY
+            val z2 = -wx * sinY + z1 * cosY
+            val zCam = camDist - z2
+            if (zCam < 0.35f) return null
+            return ((x2 / zCam) * pixelScale) to ((y1 / zCam) * pixelScale)
+        }
+
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val floorY = 0.72f
+        val gridHalf = 2.4f
+        val step = 0.4f
+
+        val gridMinor = Color(0xFF4B5563).copy(alpha = 0.38f)
+        val gridMajor = Color(0xFF6B7280).copy(alpha = 0.58f)
+
+        var idx = -6
+        while (idx <= 6) {
+            val coord = idx * step
+            val isAxisLine = idx == 0
+            val pA = project(-gridHalf, floorY, coord)
+            val pB = project(gridHalf, floorY, coord)
+            if (pA != null && pB != null) {
+                drawLine(
+                    color = if (isAxisLine) Color(0xFFFF4D6D).copy(alpha = 0.72f) else if (idx % 2 == 0) gridMajor else gridMinor,
+                    start = androidx.compose.ui.geometry.Offset(cx + pA.first, cy + pA.second),
+                    end = androidx.compose.ui.geometry.Offset(cx + pB.first, cy + pB.second),
+                    strokeWidth = if (isAxisLine) 1.7f else 1f
+                )
+            }
+            val pC = project(coord, floorY, -gridHalf)
+            val pD = project(coord, floorY, gridHalf)
+            if (pC != null && pD != null) {
+                drawLine(
+                    color = if (isAxisLine) Color(0xFF22C55E).copy(alpha = 0.72f) else if (idx % 2 == 0) gridMajor else gridMinor,
+                    start = androidx.compose.ui.geometry.Offset(cx + pC.first, cy + pC.second),
+                    end = androidx.compose.ui.geometry.Offset(cx + pD.first, cy + pD.second),
+                    strokeWidth = if (isAxisLine) 1.7f else 1f
+                )
+            }
+            idx++
+        }
+
+        // Origin gizmo axes (X Red, Y Green, Z Blue)
+        val o = project(0f, 0f, 0f)
+        val axX = project(0.75f, 0f, 0f)
+        val axY = project(0f, -0.75f, 0f)
+        val axZ = project(0f, 0f, 0.75f)
+        if (o != null) {
+            axX?.let {
+                drawLine(
+                    color = Color(0xFFFF4D6D).copy(alpha = 0.75f),
+                    start = androidx.compose.ui.geometry.Offset(cx + o.first, cy + o.second),
+                    end = androidx.compose.ui.geometry.Offset(cx + it.first, cy + it.second),
+                    strokeWidth = 2f
+                )
+            }
+            axY?.let {
+                drawLine(
+                    color = Color(0xFF22C55E).copy(alpha = 0.75f),
+                    start = androidx.compose.ui.geometry.Offset(cx + o.first, cy + o.second),
+                    end = androidx.compose.ui.geometry.Offset(cx + it.first, cy + it.second),
+                    strokeWidth = 2f
+                )
+            }
+            axZ?.let {
+                drawLine(
+                    color = Color(0xFF38BDF8).copy(alpha = 0.75f),
+                    start = androidx.compose.ui.geometry.Offset(cx + o.first, cy + o.second),
+                    end = androidx.compose.ui.geometry.Offset(cx + it.first, cy + it.second),
+                    strokeWidth = 2f
+                )
+            }
+        }
+
+        // Top-left Blender-style orientation gizmo widget
+        val gx = 28.dp.toPx()
+        val gy = 28.dp.toPx()
+        val gLen = 15.dp.toPx()
+        drawCircle(color = Color(0x55181C24), radius = 19.dp.toPx(), center = androidx.compose.ui.geometry.Offset(gx, gy))
+        val axes = listOf(
+            Vec3(1f, 0f, 0f) to Color(0xFFFF4D6D),
+            Vec3(0f, -1f, 0f) to Color(0xFF22C55E),
+            Vec3(0f, 0f, 1f) to Color(0xFF38BDF8)
+        ).map { (axis, color) ->
+            val y1 = axis.y * cosX - axis.z * sinX
+            val z1 = axis.y * sinX + axis.z * cosX
+            val x2 = axis.x * cosY + z1 * sinY
+            val z2 = -axis.x * sinY + z1 * cosY
+            Triple(x2, y1, z2 to color)
+        }.sortedBy { it.third.first }
+
+        axes.forEach { (ax, ay, meta) ->
+            val end = androidx.compose.ui.geometry.Offset(gx + ax * gLen, gy + ay * gLen)
+            drawLine(meta.second, androidx.compose.ui.geometry.Offset(gx, gy), end, strokeWidth = 2.2f)
+            drawCircle(meta.second, radius = 3.2.dp.toPx(), center = end)
+        }
+    }
+
     fun DrawScope.drawModel3D(
         mesh: Mesh3DData,
         config: Model3DConfig,
@@ -65,10 +183,13 @@ object Mesh3DRenderer {
         val cosY = cos(ry); val sinY = sin(ry)
         val cosZ = cos(rz); val sinZ = sin(rz)
 
-        val fovRad = Math.toRadians(config.fovDegrees.coerceIn(20f, 110f).toDouble()).toFloat()
-        val focal = 1f / tan(fovRad * 0.5f).coerceAtLeast(0.15f)
-        val camDist = 3.2f + config.depthZ.coerceIn(-2.0f, 3.0f)
-        val scale = config.modelScale.coerceIn(0.2f, 3.5f)
+        val fovRad = Math.toRadians(config.fovDegrees.coerceIn(15f, 125f).toDouble()).toFloat()
+        val focal = 1f / tan(fovRad * 0.5f).coerceAtLeast(0.12f)
+        val camDist = 3.2f + config.depthZ.coerceIn(-2.5f, 8.0f)
+        val scale = config.modelScale.coerceIn(0.05f, 8.0f)
+        val sxAxis = config.scaleX.coerceIn(0.1f, 5.0f)
+        val syAxis = config.scaleY.coerceIn(0.1f, 5.0f)
+        val szAxis = config.scaleZ.coerceIn(0.1f, 5.0f)
         val pixelScale = viewportSize * 0.36f * focal
 
         val la = Math.toRadians(config.lightAzimuthDeg.toDouble()).toFloat()
@@ -98,14 +219,17 @@ object Mesh3DRenderer {
         val spanX = (maxMx - minMx).coerceAtLeast(0.01f)
         val spanY = (maxMy - minMy).coerceAtLeast(0.01f)
 
+        val locX = config.posX.coerceIn(-8.0f, 8.0f)
+        val locY = -config.posY.coerceIn(-8.0f, 8.0f)
+
         for (i in mesh.vertices.indices) {
             val v = mesh.vertices[i]
             modelU[i] = ((v.x - minMx) / spanX).coerceIn(0f, 1f)
             modelV[i] = ((v.y - minMy) / spanY).coerceIn(0f, 1f)
 
-            val sx = v.x * scale
-            val sy = v.y * scale
-            val sz = v.z * scale
+            val sx = v.x * scale * sxAxis
+            val sy = v.y * scale * syAxis
+            val sz = v.z * scale * szAxis
 
             val y1 = sy * cosX - sz * sinX
             val z1 = sy * sinX + sz * cosX
@@ -116,8 +240,8 @@ object Mesh3DRenderer {
 
             transformed.add(Vec3(x3, y3, z2))
             val zCam = (camDist - z2).coerceAtLeast(0.35f)
-            projX[i] = (x3 / zCam) * pixelScale
-            projY[i] = (y3 / zCam) * pixelScale
+            projX[i] = ((x3 + locX) / zCam) * pixelScale
+            projY[i] = ((y3 + locY) / zCam) * pixelScale
             projZ[i] = zCam
         }
 
@@ -256,10 +380,12 @@ object Mesh3DRenderer {
             }
 
             if (config.renderMode == RenderMode3D.WIREFRAME || config.showEdges) {
-                val edgeColor = if (config.renderMode == RenderMode3D.WIREFRAME) {
-                    baseColor.copy(alpha = alpha)
-                } else {
-                    Color.White.copy(alpha = 0.22f * alpha)
+                val hasCustomEdge = config.edgeColorHex != 0L
+                val edgeColor = when {
+                    config.renderMode == RenderMode3D.WIREFRAME && hasCustomEdge -> Color(config.edgeColorHex).copy(alpha = alpha)
+                    config.renderMode == RenderMode3D.WIREFRAME -> baseColor.copy(alpha = alpha)
+                    hasCustomEdge -> Color(config.edgeColorHex).copy(alpha = 0.72f * alpha)
+                    else -> Color.White.copy(alpha = 0.22f * alpha)
                 }
                 drawPath(
                     path = path,

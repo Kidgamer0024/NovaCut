@@ -124,7 +124,7 @@ fun ClipSpeedPanel(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(palette.darkBg)
+                .background(Color.Transparent)
                 .padding(16.dp)
                 .testTag("clip_speed_empty_state"),
             contentAlignment = Alignment.Center
@@ -176,7 +176,7 @@ fun ClipSpeedPanel(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .background(palette.darkBg)
+            .background(Color.Transparent)
             .padding(10.dp)
             .testTag("clip_speed_panel"),
         verticalArrangement = Arrangement.spacedBy(10.dp)

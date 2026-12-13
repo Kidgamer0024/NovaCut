@@ -211,6 +211,8 @@ object ProjectJsonCodec {
             put("positionZ", clip.baseTransform.positionZ.toDouble())
             put("scaleX", clip.baseTransform.scaleX.toDouble())
             put("scaleY", clip.baseTransform.scaleY.toDouble())
+            if (clip.baseTransform.flipX) put("flipX", true)
+            if (clip.baseTransform.flipY) put("flipY", true)
             put("rotation", clip.baseTransform.rotation.toDouble())
             put("skewX", clip.baseTransform.skewX.toDouble())
             put("skewY", clip.baseTransform.skewY.toDouble())
@@ -244,6 +246,8 @@ object ProjectJsonCodec {
                 put("isEnabled", eff.isEnabled)
                 put("intensity", eff.intensity.toDouble())
                 put("speed", eff.speed.toDouble())
+                put("startOffsetMs", eff.startOffsetMs)
+                if (eff.durationMs != null) put("durationMs", eff.durationMs)
                 if (eff.presetId != null) put("presetId", eff.presetId)
                 if (eff.customName != null) put("customName", eff.customName)
                 if (eff.category != null) put("category", eff.category)
@@ -259,6 +263,8 @@ object ProjectJsonCodec {
                 put("supportsSecondaryColor", eff.supportsSecondaryColor)
                 put("variantEnabled", eff.variantEnabled)
                 put("variantLabel", eff.variantLabel)
+                put("motionCurve", eff.motionCurve)
+                put("playbackMode", eff.playbackMode)
             })
         }
         obj.put("effects", effectsArr)
@@ -347,14 +353,20 @@ object ProjectJsonCodec {
                 put("extrudedText", m3.extrudedText)
                 if (m3.imageUri != null) put("imageUri", m3.imageUri)
                 put("textureMix", m3.textureMix.toDouble())
+                put("posX", m3.posX.toDouble())
+                put("posY", m3.posY.toDouble())
                 put("rotationX", m3.rotationX.toDouble())
                 put("rotationY", m3.rotationY.toDouble())
                 put("rotationZ", m3.rotationZ.toDouble())
                 put("depthZ", m3.depthZ.toDouble())
                 put("extrusionDepth", m3.extrusionDepth.toDouble())
                 put("modelScale", m3.modelScale.toDouble())
+                put("scaleX", m3.scaleX.toDouble())
+                put("scaleY", m3.scaleY.toDouble())
+                put("scaleZ", m3.scaleZ.toDouble())
                 put("fovDegrees", m3.fovDegrees.toDouble())
                 put("materialColorHex", m3.materialColorHex)
+                put("edgeColorHex", m3.edgeColorHex)
                 put("metallic", m3.metallic.toDouble())
                 put("lightAzimuthDeg", m3.lightAzimuthDeg.toDouble())
                 put("lightElevationDeg", m3.lightElevationDeg.toDouble())
@@ -442,6 +454,8 @@ object ProjectJsonCodec {
                 positionZ = btObj.optDouble("positionZ", 0.0).toFloat(),
                 scaleX = btObj.optDouble("scaleX", 1.0).toFloat(),
                 scaleY = btObj.optDouble("scaleY", 1.0).toFloat(),
+                flipX = btObj.optBoolean("flipX", false),
+                flipY = btObj.optBoolean("flipY", false),
                 rotation = btObj.optDouble("rotation", 0.0).toFloat(),
                 skewX = btObj.optDouble("skewX", 0.0).toFloat(),
                 skewY = btObj.optDouble("skewY", 0.0).toFloat(),
@@ -487,6 +501,8 @@ object ProjectJsonCodec {
                     isEnabled = eObj.optBoolean("isEnabled", true),
                     intensity = eObj.optDouble("intensity", 0.5).toFloat(),
                     speed = eObj.optDouble("speed", 1.0).toFloat(),
+                    startOffsetMs = eObj.optLong("startOffsetMs", 0L).coerceAtLeast(0L),
+                    durationMs = if (eObj.has("durationMs")) eObj.optLong("durationMs").takeIf { it > 0L } else null,
                     presetId = eObj.optString("presetId").ifBlank { null },
                     customName = eObj.optString("customName").ifBlank { null },
                     category = eObj.optString("category").ifBlank { null },
@@ -502,7 +518,9 @@ object ProjectJsonCodec {
                     secondaryColorHex = eObj.optLong("secondaryColorHex", 0xFFFFFFFFL),
                     supportsSecondaryColor = eObj.optBoolean("supportsSecondaryColor", false),
                     variantEnabled = eObj.optBoolean("variantEnabled", false),
-                    variantLabel = eObj.optString("variantLabel", "Alt Mode")
+                    variantLabel = eObj.optString("variantLabel", "Alt Mode"),
+                    motionCurve = eObj.optString("motionCurve", "Ease In-Out"),
+                    playbackMode = eObj.optString("playbackMode", "Loop")
                 )
             }
         }
@@ -597,14 +615,20 @@ object ProjectJsonCodec {
                 extrudedText = m3.optString("extrudedText", "MOTION 3D"),
                 imageUri = m3.optString("imageUri").ifBlank { null },
                 textureMix = m3.optDouble("textureMix", 0.85).toFloat(),
+                posX = m3.optDouble("posX", 0.0).toFloat(),
+                posY = m3.optDouble("posY", 0.0).toFloat(),
                 rotationX = m3.optDouble("rotationX", 18.0).toFloat(),
                 rotationY = m3.optDouble("rotationY", -28.0).toFloat(),
                 rotationZ = m3.optDouble("rotationZ", 0.0).toFloat(),
                 depthZ = m3.optDouble("depthZ", 0.0).toFloat(),
                 extrusionDepth = m3.optDouble("extrusionDepth", 0.40).toFloat(),
                 modelScale = m3.optDouble("modelScale", 1.0).toFloat(),
+                scaleX = m3.optDouble("scaleX", 1.0).toFloat(),
+                scaleY = m3.optDouble("scaleY", 1.0).toFloat(),
+                scaleZ = m3.optDouble("scaleZ", 1.0).toFloat(),
                 fovDegrees = m3.optDouble("fovDegrees", 45.0).toFloat(),
                 materialColorHex = m3.optLong("materialColorHex", 0xFF00E5FF),
+                edgeColorHex = m3.optLong("edgeColorHex", 0x00000000L),
                 metallic = m3.optDouble("metallic", 0.35).toFloat(),
                 lightAzimuthDeg = m3.optDouble("lightAzimuthDeg", 40.0).toFloat(),
                 lightElevationDeg = m3.optDouble("lightElevationDeg", 35.0).toFloat(),

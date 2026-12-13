@@ -40,6 +40,7 @@ import com.example.ui.theme.ScopeBlue
 import com.example.ui.theme.ScopeGreen
 import com.example.ui.theme.ScopeRed
 import com.example.ui.theme.studioPalette
+import com.example.ui.theme.studioUiConfig
 
 enum class ScopeMode(val label: String) {
     WAVEFORM("Waveform"),
@@ -56,6 +57,7 @@ fun ScopesVisualizer(
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
     val scopeData = remember(colorGradingSettings) {
         ColorGradingCompositor.computeScopeSamples(colorGradingSettings)
     }
@@ -63,9 +65,10 @@ fun ScopesVisualizer(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, palette.border, RoundedCornerShape(12.dp)),
-        color = palette.darkBg.copy(alpha = 0.94f)
+            .clip(uiConfig.cardShape)
+            .border(uiConfig.uiStyle.borderWidthDp.dp, palette.border, uiConfig.cardShape),
+        color = palette.panelBg.copy(alpha = 0.94f),
+        shape = uiConfig.cardShape
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             // Header with Scope Type Switcher
@@ -119,7 +122,7 @@ fun ScopesVisualizer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(90.dp)
-                    .background(Color(0xFF05070B), RoundedCornerShape(6.dp))
+                    .background(palette.darkBg, uiConfig.chipShape)
                     .padding(4.dp)
             ) {
                 val w = size.width
@@ -131,10 +134,10 @@ fun ScopesVisualizer(
                 val ire50 = h * 0.50f
                 val ire0 = h * 0.95f
 
-                drawLine(Color(0x33FFFFFF), Offset(0f, ire100), Offset(w, ire100), strokeWidth = 1f)
-                drawLine(Color(0x22FFFFFF), Offset(0f, ire70), Offset(w, ire70), strokeWidth = 1f)
-                drawLine(Color(0x22FFFFFF), Offset(0f, ire50), Offset(w, ire50), strokeWidth = 1f)
-                drawLine(Color(0x33FFFFFF), Offset(0f, ire0), Offset(w, ire0), strokeWidth = 1f)
+                drawLine(palette.textMuted.copy(alpha = 0.32f), Offset(0f, ire100), Offset(w, ire100), strokeWidth = 1f)
+                drawLine(palette.textMuted.copy(alpha = 0.20f), Offset(0f, ire70), Offset(w, ire70), strokeWidth = 1f)
+                drawLine(palette.textMuted.copy(alpha = 0.20f), Offset(0f, ire50), Offset(w, ire50), strokeWidth = 1f)
+                drawLine(palette.textMuted.copy(alpha = 0.32f), Offset(0f, ire0), Offset(w, ire0), strokeWidth = 1f)
 
                 when (selectedScope) {
                     ScopeMode.WAVEFORM -> {

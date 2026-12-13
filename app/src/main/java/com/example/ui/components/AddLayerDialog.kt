@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ControlCamera
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Draw
@@ -54,11 +55,13 @@ import androidx.compose.material.icons.filled.FilterVintage
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Subtitles
@@ -71,7 +74,9 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -111,6 +116,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.DeviceAudioItem
 import com.example.data.DeviceMediaItem
 import com.example.data.DeviceMediaScanner
+import com.example.data.remote.NewgroundsTrack
 import com.example.engine.AudioSynthesizerEngine
 import com.example.model.AnimatableProperty
 import com.example.model.CameraConfig
@@ -134,6 +140,9 @@ import com.example.model.TextFontChoice
 import com.example.model.TransformState
 import com.example.model.VideoEffect
 import com.example.ui.theme.studioPalette
+import com.example.ui.theme.studioStrings
+import com.example.ui.theme.studioUiConfig
+import com.example.util.rememberMediaLibraryPermissionState
 import kotlinx.coroutines.launch
 
 enum class AddLayerTab(val label: String, val icon: ImageVector) {
@@ -185,6 +194,14 @@ fun AddLayerDialog(
     onOpenFullMusicLibrary: () -> Unit = {},
     onOpenVoiceRecorder: () -> Unit = {},
     onAutoCaptionAudio: () -> Unit = {},
+    newgroundsTracks: List<NewgroundsTrack> = emptyList(),
+    isNewgroundsLoading: Boolean = false,
+    newgroundsError: String? = null,
+    newgroundsDownloadingProgress: Map<String, Float> = emptyMap(),
+    downloadedNewgroundsUris: Map<String, String> = emptyMap(),
+    onSearchNewgrounds: (String) -> Unit = {},
+    onPreviewNewgrounds: (NewgroundsTrack) -> Unit = {},
+    onDownloadNewgrounds: (NewgroundsTrack, Boolean) -> Unit = { _, _ -> },
     onAddClipsBatch: ((List<ClipItem>) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -199,6 +216,12 @@ fun AddLayerDialog(
     var deviceAudio by remember { mutableStateOf<List<DeviceAudioItem>>(emptyList()) }
     var audioSearchQuery by remember { mutableStateOf("") }
     var refreshTrigger by remember { mutableIntStateOf(0) }
+    var requestedVisualPermOnce by remember { mutableStateOf(false) }
+    var requestedAudioPermOnce by remember { mutableStateOf(false) }
+
+    val mediaLibPermissions = rememberMediaLibraryPermissionState { _, _ ->
+        refreshTrigger++
+    }
 
     fun submitImportedClips(clips: List<ClipItem>) {
         if (clips.isEmpty()) return
@@ -210,8 +233,27 @@ fun AddLayerDialog(
         }
     }
 
-    // Load real device MediaStore, persisted picked media, and linked folders (no Studio sample videos)
-    LaunchedEffect(refreshTrigger) {
+    // Prompt once on opening Media or Audio tab if permissions aren't granted yet so existing files appear right away
+    LaunchedEffect(activeTab, mediaLibPermissions.snapshot) {
+        when (activeTab) {
+            AddLayerTab.MEDIA -> {
+                if (!mediaLibPermissions.hasAnyVisualAccess && !requestedVisualPermOnce) {
+                    requestedVisualPermOnce = true
+                    mediaLibPermissions.requestVisualPermissions()
+                }
+            }
+            AddLayerTab.AUDIO -> {
+                if (!mediaLibPermissions.hasAudioAccess && !requestedAudioPermOnce) {
+                    requestedAudioPermOnce = true
+                    mediaLibPermissions.requestAudioPermissions()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    // Load real device MediaStore, persisted picked media, and linked folders whenever permissions or refresh change
+    LaunchedEffect(refreshTrigger, downloadedNewgroundsUris.size, mediaLibPermissions.snapshot) {
         deviceMedia = DeviceMediaScanner.loadDeviceAndStudioMedia(context)
         deviceAudio = DeviceMediaScanner.loadDeviceAndStudioAudio(context)
     }
@@ -457,6 +499,13 @@ fun AddLayerDialog(
                                                 mediaItems = deviceMedia,
                                                 audioItems = deviceAudio,
                                                 filterMode = mediaFilter,
+                                                hasFullVisualAccess = mediaLibPermissions.hasFullVisualAccess,
+                                                hasPartialVisualAccess = mediaLibPermissions.hasPartialVisualAccess,
+                                                onRequestMediaPermission = {
+                                                    mediaLibPermissions.requestVisualPermissions()
+                                                },
+                                                onOpenPermissionSettings = { mediaLibPermissions.openAppSettings() },
+                                                onRefreshMedia = { refreshTrigger++ },
                                                 onSelectFilter = { mediaFilter = it },
                                                 onPickPsdOrFile = {
                                                     psdPickerLauncher.launch(arrayOf("image/*", "video/*", "application/octet-stream"))
@@ -529,21 +578,25 @@ fun AddLayerDialog(
                                             AudioCategoryContent(
                                                 audioItems = deviceAudio,
                                                 searchQuery = audioSearchQuery,
+                                                hasAudioPermission = mediaLibPermissions.hasAudioAccess,
+                                                onRequestAudioPermission = { mediaLibPermissions.requestAudioPermissions() },
+                                                onOpenPermissionSettings = { mediaLibPermissions.openAppSettings() },
+                                                onRefreshAudio = { refreshTrigger++ },
                                                 onSearchChange = { audioSearchQuery = it },
                                                 isPlayingPreview = isPlayingPreview,
                                                 currentPreviewId = currentPreviewTrackId,
-                                                 onTogglePreview = { audioItem ->
-                                                     val engine = audioSynthesizerEngine ?: return@AudioCategoryContent
-                                                     if (audioItem.uriString != null) {
-                                                         engine.playAudioUri(
-                                                             context = context,
-                                                             id = audioItem.id,
-                                                             uriString = audioItem.uriString,
-                                                             durationMs = audioItem.durationMs
-                                                         )
-                                                     }
-                                                 },
-                                                 onOpenVoiceRecord = {
+                                                onTogglePreview = { audioItem ->
+                                                    val engine = audioSynthesizerEngine ?: return@AudioCategoryContent
+                                                    if (audioItem.uriString != null) {
+                                                        engine.playAudioUri(
+                                                            context = context,
+                                                            id = audioItem.id,
+                                                            uriString = audioItem.uriString,
+                                                            durationMs = audioItem.durationMs
+                                                        )
+                                                    }
+                                                },
+                                                onOpenVoiceRecord = {
                                                     audioSynthesizerEngine?.stop()
                                                     onDismiss()
                                                     onOpenVoiceRecorder()
@@ -551,13 +604,30 @@ fun AddLayerDialog(
                                                 onBrowseDeviceAudio = {
                                                     audioPickerLauncher.launch(arrayOf("audio/*"))
                                                 },
-                                                 onBrowseAudioFolder = {
+                                                onBrowseAudioFolder = {
                                                     folderTreeLauncher.launch(null)
+                                                },
+                                                onOpenBuiltInLibrary = {
+                                                    audioSynthesizerEngine?.stop()
+                                                    onOpenFullMusicLibrary()
                                                 },
                                                 onAutoCaptionAudio = {
                                                     audioSynthesizerEngine?.stop()
                                                     onDismiss()
                                                     onAutoCaptionAudio()
+                                                },
+                                                newgroundsTracks = newgroundsTracks,
+                                                isNewgroundsLoading = isNewgroundsLoading,
+                                                newgroundsError = newgroundsError,
+                                                newgroundsDownloadingProgress = newgroundsDownloadingProgress,
+                                                downloadedNewgroundsUris = downloadedNewgroundsUris,
+                                                onSearchNewgrounds = onSearchNewgrounds,
+                                                onPreviewNewgrounds = onPreviewNewgrounds,
+                                                onDownloadNewgrounds = { track, importToTimeline ->
+                                                    onDownloadNewgrounds(track, importToTimeline)
+                                                    if (importToTimeline) {
+                                                        onDismiss()
+                                                    }
                                                 },
                                                 onImportAudio = { item ->
                                                     if (!isImportingMedia) {
@@ -811,6 +881,11 @@ private fun MediaCategoryContent(
     mediaItems: List<DeviceMediaItem>,
     audioItems: List<DeviceAudioItem>,
     filterMode: MediaFilterMode,
+    hasFullVisualAccess: Boolean,
+    hasPartialVisualAccess: Boolean,
+    onRequestMediaPermission: () -> Unit,
+    onOpenPermissionSettings: () -> Unit,
+    onRefreshMedia: () -> Unit,
     onSelectFilter: (MediaFilterMode) -> Unit,
     onPickPsdOrFile: () -> Unit,
     onPickDeviceMedia: () -> Unit,
@@ -1027,6 +1102,97 @@ private fun MediaCategoryContent(
                     }
                 }
             }
+            if (!hasFullVisualAccess) {
+                item(span = { GridItemSpan(2) }) {
+                    Surface(
+                        color = palette.accentContainer.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("media_permission_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LockOpen,
+                                contentDescription = "Media permission",
+                                tint = palette.accentPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (hasPartialVisualAccess) "Limited Photos & Videos Access" else "Allow Media Access",
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    text = if (hasPartialVisualAccess) "Allow all files so existing media auto-loads here"
+                                    else "Show existing device photos & videos automatically",
+                                    color = palette.textSecondary,
+                                    fontSize = 10.sp,
+                                    maxLines = 2
+                                )
+                            }
+                            Button(
+                                onClick = onRequestMediaPermission,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accentPrimary,
+                                    contentColor = palette.onAccentPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .testTag("grant_media_permission_button")
+                            ) {
+                                Text(
+                                    text = if (hasPartialVisualAccess) "Allow All" else "Allow",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onOpenPermissionSettings,
+                                border = BorderStroke(1.dp, palette.border),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.heightIn(min = 34.dp)
+                            ) {
+                                Text("Settings", color = palette.textSecondary, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+            } else {
+                item(span = { GridItemSpan(2) }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Device Library (${filtered.size} files)",
+                            color = palette.textMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onRefreshMedia)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh Media", tint = palette.accentPrimary, modifier = Modifier.size(13.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("Refresh", color = palette.accentPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
 
             if (filterMode == MediaFilterMode.AUDIOS) {
                 items(audioItems, key = { "media_aud_${it.id}" }) { audio ->
@@ -1118,16 +1284,31 @@ private fun MediaCategoryContent(
                                 modifier = Modifier.size(30.dp)
                             )
                             Text(
-                                text = "No Device Media Found",
+                                text = if (!hasFullVisualAccess) "Grant Media Permission to Load Files" else "No Device Media Found",
                                 color = palette.textPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
                             Text(
-                                text = "Tap Photos & Videos or Files Dir above to import videos, photos, or transparent PNG overlays.",
+                                text = if (!hasFullVisualAccess) {
+                                    "Allow access to Photos & Videos so your existing library shows up automatically without manual importing."
+                                } else {
+                                    "Tap Photos & Videos or Files Dir above to browse additional folders or transparent PNG overlays."
+                                },
                                 color = palette.textMuted,
                                 fontSize = 11.sp
                             )
+                            if (!hasFullVisualAccess) {
+                                Button(
+                                    onClick = onRequestMediaPermission,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.accentPrimary,
+                                        contentColor = palette.onAccentPrimary
+                                    )
+                                ) {
+                                    Text("Allow Photos & Videos", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }
@@ -1281,6 +1462,10 @@ private fun DeviceMediaGridTile(
 private fun AudioCategoryContent(
     audioItems: List<DeviceAudioItem>,
     searchQuery: String,
+    hasAudioPermission: Boolean,
+    onRequestAudioPermission: () -> Unit,
+    onOpenPermissionSettings: () -> Unit,
+    onRefreshAudio: () -> Unit,
     onSearchChange: (String) -> Unit,
     isPlayingPreview: Boolean,
     currentPreviewId: String?,
@@ -1288,10 +1473,21 @@ private fun AudioCategoryContent(
     onOpenVoiceRecord: () -> Unit,
     onBrowseDeviceAudio: () -> Unit,
     onBrowseAudioFolder: () -> Unit,
+    onOpenBuiltInLibrary: () -> Unit = {},
     onAutoCaptionAudio: () -> Unit = {},
+    newgroundsTracks: List<NewgroundsTrack> = emptyList(),
+    isNewgroundsLoading: Boolean = false,
+    newgroundsError: String? = null,
+    newgroundsDownloadingProgress: Map<String, Float> = emptyMap(),
+    downloadedNewgroundsUris: Map<String, String> = emptyMap(),
+    onSearchNewgrounds: (String) -> Unit = {},
+    onPreviewNewgrounds: (NewgroundsTrack) -> Unit = {},
+    onDownloadNewgrounds: (NewgroundsTrack, Boolean) -> Unit = { _, _ -> },
     onImportAudio: (DeviceAudioItem) -> Unit
 ) {
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
+    val strings = studioStrings()
     val filtered = remember(audioItems, searchQuery) {
         if (searchQuery.isBlank()) audioItems
         else audioItems.filter {
@@ -1326,7 +1522,7 @@ private fun AudioCategoryContent(
                 Box(modifier = Modifier.weight(1f)) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = "Search song or artist",
+                            text = "Search song, artist, or Newgrounds",
                             color = palette.textMuted,
                             fontSize = 13.sp
                         )
@@ -1345,7 +1541,7 @@ private fun AudioCategoryContent(
             }
         }
 
-        // Scrollable action row & device audio cards
+        // Scrollable action row, Newgrounds Audio Portal & device audio cards
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -1433,6 +1629,29 @@ private fun AudioCategoryContent(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
+                                .clickable(onClick = onOpenBuiltInLibrary)
+                                .testTag("audio_music_library_button")
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.cardBg,
+                                border = BorderStroke(1.dp, palette.accentSecondary.copy(alpha = 0.55f)),
+                                modifier = Modifier.size(56.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.MusicNote, contentDescription = "Music Library", tint = palette.accentSecondary, modifier = Modifier.size(24.dp))
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("Music", color = palette.textPrimary, fontSize = 11.sp)
+                        }
+                    }
+
+                    item {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clickable(onClick = onAutoCaptionAudio)
                                 .testTag("audio_auto_captions_button")
                         ) {
@@ -1448,6 +1667,277 @@ private fun AudioCategoryContent(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text("Auto Cap", color = palette.accentPrimary, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+
+            if (!hasAudioPermission) {
+                item {
+                    Surface(
+                        color = palette.accentContainer.copy(alpha = 0.35f),
+                        shape = uiConfig.cardShape,
+                        border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("audio_permission_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LockOpen,
+                                contentDescription = "Audio permission",
+                                tint = palette.accentPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Allow Audio Access",
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    text = "Show your existing music & audio recordings automatically",
+                                    color = palette.textSecondary,
+                                    fontSize = 10.sp,
+                                    maxLines = 2
+                                )
+                            }
+                            Button(
+                                onClick = onRequestAudioPermission,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accentPrimary,
+                                    contentColor = palette.onAccentPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .testTag("grant_audio_permission_button")
+                            ) {
+                                Text("Allow", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenPermissionSettings,
+                                border = BorderStroke(1.dp, palette.border),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.heightIn(min = 34.dp)
+                            ) {
+                                Text("Settings", color = palette.textSecondary, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+            } else {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Device Audio (${filtered.size} tracks)",
+                            color = palette.textMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onRefreshAudio)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh Audio", tint = palette.accentPrimary, modifier = Modifier.size(13.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("Refresh", color = palette.accentPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            // Newgrounds Audio Portal Browser & Downloader
+            item {
+                Surface(
+                    shape = uiConfig.cardShape,
+                    color = palette.cardBg,
+                    border = BorderStroke(1.dp, palette.accentTertiary.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("newgrounds_audio_section")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.searchNewgrounds,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    text = "Browse, preview, download & save directly to Audio",
+                                    color = palette.textMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Button(
+                                onClick = { onSearchNewgrounds(searchQuery) },
+                                enabled = !isNewgroundsLoading,
+                                shape = uiConfig.buttonShape,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accentTertiary,
+                                    contentColor = palette.onAccentPrimary
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 38.dp)
+                                    .testTag("ng_search_button")
+                            ) {
+                                if (isNewgroundsLoading) {
+                                    CircularProgressIndicator(
+                                        color = palette.onAccentPrimary,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (searchQuery.isBlank()) "Browse Portal" else "Search NG",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!newgroundsError.isNullOrBlank()) {
+                            Text(
+                                text = newgroundsError,
+                                color = palette.danger,
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        newgroundsTracks.take(8).forEach { track ->
+                            val isPlayingNg = isPlayingPreview && currentPreviewId == "ng_${track.id}"
+                            val ngProgress = newgroundsDownloadingProgress[track.id]
+                            val isDownloadedNg = downloadedNewgroundsUris.containsKey(track.id)
+
+                            Surface(
+                                shape = uiConfig.chipShape,
+                                color = palette.surfaceVariant,
+                                border = BorderStroke(1.dp, palette.border),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("ng_track_${track.id}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color(track.accentColorHex),
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clickable { onPreviewNewgrounds(track) }
+                                                .testTag("ng_preview_${track.id}")
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = if (isPlayingNg) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                                    contentDescription = if (isPlayingNg) "Stop Newgrounds Preview" else "Preview ${track.title}",
+                                                    tint = Color.Black,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = track.title,
+                                                color = palette.textPrimary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${track.artist} • ${track.genre} • ${track.durationSec / 60}:${(track.durationSec % 60).toString().padStart(2, '0')}",
+                                                color = palette.textMuted,
+                                                fontSize = 9.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        if (ngProgress == null) {
+                                            OutlinedButton(
+                                                onClick = { onDownloadNewgrounds(track, false) },
+                                                shape = uiConfig.buttonShape,
+                                                border = BorderStroke(1.dp, palette.border),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier
+                                                    .heightIn(min = 34.dp)
+                                                    .testTag("ng_save_${track.id}")
+                                            ) {
+                                                Text(
+                                                    text = if (isDownloadedNg) "Saved" else "Save",
+                                                    fontSize = 10.sp,
+                                                    color = palette.textPrimary
+                                                )
+                                            }
+                                            Button(
+                                                onClick = { onDownloadNewgrounds(track, true) },
+                                                shape = uiConfig.buttonShape,
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = palette.accentPrimary,
+                                                    contentColor = palette.onAccentPrimary
+                                                ),
+                                                modifier = Modifier
+                                                    .heightIn(min = 34.dp)
+                                                    .testTag("ng_download_use_${track.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CloudDownload,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(3.dp))
+                                                Text(
+                                                    text = if (isDownloadedNg) "Use" else strings.downloadUseAudio,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (ngProgress != null) {
+                                        LinearProgressIndicator(
+                                            progress = { ngProgress.coerceIn(0f, 1f) },
+                                            color = palette.accentPrimary,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

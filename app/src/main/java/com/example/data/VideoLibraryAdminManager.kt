@@ -50,11 +50,25 @@ object VideoLibraryDownloadStore {
 
     fun targetFileForClip(context: Context, clipId: String, mimeType: String = "video/mp4"): File {
         val safeId = sanitizeClipId(clipId)
-        val ext = when (mimeType.lowercase(Locale.US)) {
+        val normalized = mimeType.lowercase(Locale.US).substringBefore(';')
+        val ext = when (normalized) {
             "video/webm" -> "webm"
             "video/quicktime" -> "mov"
             "video/x-matroska" -> "mkv"
-            else -> "mp4"
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            "image/jpeg", "image/jpg" -> "jpg"
+            "audio/mpeg", "audio/mp3" -> "mp3"
+            "audio/wav", "audio/x-wav" -> "wav"
+            "audio/mp4", "audio/m4a", "audio/aac" -> "m4a"
+            "audio/ogg" -> "ogg"
+            "audio/flac" -> "flac"
+            else -> when {
+                normalized.startsWith("image/") -> "jpg"
+                normalized.startsWith("audio/") -> "mp3"
+                else -> "mp4"
+            }
         }
         return File(getLibraryDirectory(context), "${safeId}.$ext")
     }

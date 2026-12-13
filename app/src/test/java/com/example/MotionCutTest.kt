@@ -1508,12 +1508,6 @@ class MotionCutTest {
         assertEquals(
             listOf(
                 com.example.ui.components.EditorDockOption.ADD,
-                com.example.ui.components.EditorDockOption.LAYOUT,
-                com.example.ui.components.EditorDockOption.REMOVE_BG,
-                com.example.ui.components.EditorDockOption.SPLIT_PARTS,
-                com.example.ui.components.EditorDockOption.UPSCALE,
-                com.example.ui.components.EditorDockOption.COLORIZE,
-                com.example.ui.components.EditorDockOption.DEPTH_CLOUD,
                 com.example.ui.components.EditorDockOption.EDIT,
                 com.example.ui.components.EditorDockOption.EFFECTS,
                 com.example.ui.components.EditorDockOption.CAPTIONS,
@@ -1526,6 +1520,12 @@ class MotionCutTest {
         assertEquals(
             listOf(
                 com.example.ui.components.EditorDockOption.ADD,
+                com.example.ui.components.EditorDockOption.LAYOUT,
+                com.example.ui.components.EditorDockOption.REMOVE_BG,
+                com.example.ui.components.EditorDockOption.SPLIT_PARTS,
+                com.example.ui.components.EditorDockOption.UPSCALE,
+                com.example.ui.components.EditorDockOption.COLORIZE,
+                com.example.ui.components.EditorDockOption.DEPTH_CLOUD,
                 com.example.ui.components.EditorDockOption.CLIP_SPLIT,
                 com.example.ui.components.EditorDockOption.CLIP_TRANSFORM,
                 com.example.ui.components.EditorDockOption.CLIP_LAYER_UP,
@@ -2375,11 +2375,25 @@ class MotionCutTest {
             override suspend fun generateKineticCaptions(
                 sceneDescription: String,
                 styleTheme: String,
-                frameBitmap: android.graphics.Bitmap?
+                frameBitmap: android.graphics.Bitmap?,
+                languageName: String
             ): List<com.example.engine.AiCaptionItem> {
                 calls += "captions:$styleTheme"
                 return listOf(
                     com.example.engine.AiCaptionItem("GEMINI TEST", 0L, 1200L, 0xFF00E5FF, true)
+                )
+            }
+
+            override suspend fun generateKineticCaptionsFromAudio(
+                audioBytes: ByteArray,
+                mimeType: String,
+                styleTheme: String,
+                languageName: String,
+                clipTitleHint: String
+            ): List<com.example.engine.AiCaptionItem> {
+                calls += "audio_captions:$styleTheme:$mimeType"
+                return listOf(
+                    com.example.engine.AiCaptionItem("SPOKEN AUDIO", 0L, 1400L, 0xFFFFB020, true)
                 )
             }
 
@@ -2435,6 +2449,21 @@ class MotionCutTest {
         vm.applyAiCutout("ai_clip", "Runner", "Transparent", 10f, 0f, app); awaitCalls(4)
         vm.applyAiColorGrade("ai_clip", "Moody Teal", app); awaitCalls(5)
         vm.applyAiCaptions("Street Run", "Impact", app); awaitCalls(6)
+
+        val wavFile = java.io.File(app.cacheDir, "ai_audio_caption_test.wav").apply {
+            writeBytes(ByteArray(512) { i -> (i and 0xFF).toByte() })
+        }
+        val audioClip = com.example.model.ClipItem(
+            id = "ai_audio_clip",
+            trackId = "",
+            title = "Voice Track",
+            type = com.example.model.ClipType.AUDIO,
+            mediaUri = android.net.Uri.fromFile(wavFile).toString(),
+            startTimeMs = 0L,
+            durationMs = 3000L
+        )
+        vm.addClip(audioClip)
+        vm.selectClip("ai_audio_clip")
         vm.autoCaptionFromAudioTracks("Bold", app); awaitCalls(7)
 
         assertTrue(calls.any { it.startsWith("cutout:") })
@@ -2443,7 +2472,7 @@ class MotionCutTest {
         assertTrue(calls.contains("cutout:Runner"))
         assertTrue(calls.contains("color:Moody Teal"))
         assertTrue(calls.contains("captions:Impact"))
-        assertTrue(calls.contains("captions:Bold"))
+        assertTrue(calls.any { it.startsWith("audio_captions:Bold:") })
     }
 
     @Test
@@ -2733,9 +2762,10 @@ class MotionCutTest {
     fun testNovaCutBrandingResourcesAndPersistentOnboardingPrefs() {
         val context = ApplicationProvider.getApplicationContext<Context>()
 
-        // 1. App name and launcher resources point to NovaCut assets
-        assertEquals("NovaCut", context.getString(R.string.app_name))
+        // 1. App name and launcher resources point to Supernova assets
+        assertEquals("Supernova - video editor", context.getString(R.string.app_name))
         assertNotNull(context.getDrawable(R.drawable.novacut_app_icon))
+        assertNotNull(context.getDrawable(R.drawable.supernova_launcher_fg))
         assertNotNull(context.getDrawable(R.drawable.ic_launcher_foreground))
         assertNotNull(context.getDrawable(R.drawable.ic_launcher_background))
 
@@ -3702,4 +3732,947 @@ class MotionCutTest {
         com.example.data.Studio3DObjectStore.deleteCreation(app, saved.id)
         assertTrue(com.example.data.Studio3DObjectStore.creations.value.isEmpty())
     }
+
+    @Test
+    fun testOpticalFiltersOptionsOnlyEffectsMoveAndLayerRenameDelete() {
+        val fx1 = com.example.model.VideoEffect(
+            id = "fx_1",
+            type = com.example.model.EffectType.CHROMATIC_ABERRATION,
+            presetId = "fx_neon",
+            customName = "Neon Edge",
+            startOffsetMs = 0L,
+            durationMs = 2000L
+        )
+        val fx2 = com.example.model.VideoEffect(
+            id = "fx_2",
+            type = com.example.model.EffectType.MOTION_BLUR,
+            presetId = "fx_blur",
+            customName = "Directional Blur",
+            startOffsetMs = 500L,
+            durationMs = 1500L
+        )
+        val clip1 = com.example.model.ClipItem(
+            id = "clip_fx_test",
+            trackId = "track_1",
+            title = "Clip A",
+            type = com.example.model.ClipType.VIDEO_SAMPLE,
+            startTimeMs = 0L,
+            durationMs = 6000L,
+            effects = listOf(fx1, fx2)
+        )
+        val clip2 = com.example.model.ClipItem(
+            id = "clip_layer_2",
+            trackId = "track_2",
+            title = "Overlay B",
+            type = com.example.model.ClipType.TEXT,
+            startTimeMs = 1000L,
+            durationMs = 3000L
+        )
+        val repo = ProjectRepository()
+        repo.createNewProject(
+            com.example.model.Project(
+                id = "proj_fx_layers",
+                title = "Effects & Layers",
+                tracks = listOf(
+                    com.example.model.Track(
+                        id = "track_1",
+                        name = "Main Layer",
+                        type = com.example.model.TrackType.MAIN_VIDEO,
+                        clips = listOf(clip1)
+                    ),
+                    com.example.model.Track(
+                        id = "track_2",
+                        name = "Overlay Layer",
+                        type = com.example.model.TrackType.OVERLAY,
+                        clips = listOf(clip2)
+                    )
+                )
+            )
+        )
+        val vm = com.example.ui.EditorViewModel(repository = repo)
+
+        // Optical filter scaling & master/clip application
+        val tealOrange = com.example.ui.components.OpticalFilterCatalog.presets.first { it.id == "teal_orange" }
+        val halfScaled = com.example.ui.components.OpticalFilterCatalog.scaleSettings(tealOrange, 0.5f)
+        assertEquals(0.5f, halfScaled.lutIntensity, 0.01f)
+        assertEquals(7.0f, halfScaled.temperature, 0.05f)
+
+        vm.selectClip("clip_fx_test")
+        vm.applyOpticalFilterPreset(halfScaled, tealOrange.name)
+        val gradedClip = repo.currentProject.value.findClip("clip_fx_test")!!
+        assertEquals(com.example.model.LutPreset.TEAL_AND_ORANGE, gradedClip.colorGrading.lutPreset)
+        assertEquals(0.5f, gradedClip.colorGrading.lutIntensity, 0.01f)
+
+        // Move effect window & reorder via Options methods
+        vm.moveEffectWindow(effectId = "fx_1", startOffsetMs = 1200L, durationMs = 2500L)
+        vm.reorderEffect(effectId = "fx_2", moveUp = true)
+        val updatedFxList = repo.currentProject.value.findClip("clip_fx_test")!!.effects
+        assertEquals("fx_2", updatedFxList[0].id)
+        assertEquals("fx_1", updatedFxList[1].id)
+        assertEquals(1200L, updatedFxList[1].startOffsetMs)
+        assertEquals(2500L, updatedFxList[1].durationMs)
+
+        // Move clip timing via Options & rename/delete tracks
+        vm.moveClipTimingFromOptions("clip_layer_2", startTimeMs = 2200L, durationMs = 2800L)
+        val movedClip2 = repo.currentProject.value.findClip("clip_layer_2")!!
+        assertEquals(2200L, movedClip2.startTimeMs)
+        assertEquals(2800L, movedClip2.durationMs)
+
+        vm.renameTrack("track_2", "Foreground Titles")
+        assertEquals("Foreground Titles", repo.currentProject.value.tracks.first { it.id == "track_2" }.name)
+
+        vm.deleteTrack("track_2")
+        assertEquals(1, repo.currentProject.value.tracks.size)
+        assertNull(repo.currentProject.value.tracks.find { it.id == "track_2" })
+        // Last remaining track cannot be deleted
+        vm.deleteTrack("track_1")
+        assertEquals(1, repo.currentProject.value.tracks.size)
+    }
+
+    @Test
+    fun testBlender3DAnimatorKeyframesPersistenceAndBaking() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        com.example.data.Studio3DObjectStore.clearAll(app)
+
+        val cfg = com.example.model.Model3DConfig(
+            source = com.example.model.Model3DSource.PRIMITIVE,
+            primitiveShape = com.example.model.Primitive3DShape.TORUS,
+            materialColorHex = 0xFFFF6D00L
+        )
+        val keyframes = listOf(
+            com.example.model.Keyframe3DEntry(
+                timeMs = 0L,
+                posX = -0.4f,
+                posY = 0.2f,
+                depthZ = -40f,
+                rotationX = 10f,
+                rotationY = -20f,
+                rotationZ = 0f,
+                modelScale = 0.8f,
+                easingLabel = "Linear"
+            ),
+            com.example.model.Keyframe3DEntry(
+                timeMs = 4000L,
+                posX = 0.4f,
+                posY = -0.2f,
+                depthZ = 60f,
+                rotationX = 90f,
+                rotationY = 140f,
+                rotationZ = 180f,
+                modelScale = 1.6f,
+                easingLabel = "Bounce"
+            )
+        )
+        val saved = com.example.data.Studio3DObjectStore.saveCreation(
+            context = app,
+            name = "Spinning Torus",
+            config = cfg,
+            durationMs = 4000L,
+            keyframes = keyframes
+        )
+        com.example.data.Studio3DObjectStore.initialize(app, forceReload = true)
+        val reloaded = com.example.data.Studio3DObjectStore.creations.value.first { it.id == saved.id }
+        assertEquals(4000L, reloaded.durationMs)
+        assertEquals(2, reloaded.keyframes.size)
+        assertEquals("Bounce", reloaded.keyframes[1].easingLabel)
+        assertEquals(180f, reloaded.keyframes[1].rotationZ, 0.01f)
+
+        val vm = com.example.ui.EditorViewModel(repository = ProjectRepository())
+        val bakedClip = vm.buildAnimated3DClip(
+            title = "Spinning Torus",
+            config = cfg,
+            durationMs = 4000L,
+            keyframes = keyframes,
+            startTimeMs = 500L
+        )
+        assertEquals(com.example.model.ClipType.MODEL_3D, bakedClip.type)
+        assertEquals(500L, bakedClip.startTimeMs)
+        assertEquals(4000L, bakedClip.durationMs)
+        assertTrue(bakedClip.keyframeTracks.containsKey(com.example.model.AnimatableProperty.ROTATION_X_3D))
+        assertTrue(bakedClip.keyframeTracks.containsKey(com.example.model.AnimatableProperty.ROTATION_Y_3D))
+        assertTrue(bakedClip.keyframeTracks.containsKey(com.example.model.AnimatableProperty.ROTATION_Z_3D))
+        assertTrue(bakedClip.keyframeTracks.containsKey(com.example.model.AnimatableProperty.DEPTH_Z_3D))
+        assertEquals(2, bakedClip.keyframeTracks[com.example.model.AnimatableProperty.ROTATION_Z_3D]?.keyframes?.size)
+
+        com.example.data.Studio3DObjectStore.deleteCreation(app, saved.id)
+    }
+
+    @Test
+    fun test10Languages10UiStylesCustomThemeControlsAndWallpaperPersistence() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+
+        // 10 languages with distinct localized navigation strings
+        assertEquals(10, com.example.ui.theme.AppLanguage.entries.size)
+        val settingsTitles = com.example.ui.theme.AppLanguage.entries.map {
+            com.example.ui.theme.appStringsFor(it).settingsTitle
+        }
+        assertTrue(settingsTitles.all { it.isNotBlank() })
+        assertTrue(settingsTitles.distinct().size >= 9)
+
+        // 10 UI styles and ThemeManager custom UI controls + wallpaper persistence
+        assertEquals(10, com.example.ui.theme.StudioUiStyle.entries.size)
+        com.example.ui.theme.ThemeManager.resetUiConfig(app)
+        com.example.ui.theme.ThemeManager.setUiStyle(
+            style = com.example.ui.theme.StudioUiStyle.NEON_GLASS,
+            applyStyleDefaults = true,
+            context = app
+        )
+        com.example.ui.theme.ThemeManager.setCornerRadiusDp(24f, app)
+        com.example.ui.theme.ThemeManager.setButtonScale(1.22f, app)
+        com.example.ui.theme.ThemeManager.setBackgroundImageUri(android.net.Uri.parse("https://example.com/bg.jpg"), app)
+        com.example.ui.theme.ThemeManager.setBackgroundScrimAlpha(0.55f, app)
+
+        com.example.ui.theme.ThemeManager.initialize(app, forceReload = true)
+        val cfg = com.example.ui.theme.ThemeManager.uiConfig.value
+        assertEquals(com.example.ui.theme.StudioUiStyle.NEON_GLASS, cfg.uiStyle)
+        assertEquals(24f, cfg.cornerRadiusDp, 0.01f)
+        assertEquals(1.22f, cfg.buttonScale, 0.01f)
+        assertEquals("https://example.com/bg.jpg", cfg.backgroundImageUri)
+        assertEquals(0.55f, cfg.backgroundScrimAlpha, 0.01f)
+
+        com.example.ui.theme.ThemeManager.resetUiConfig(app)
+        assertNull(com.example.ui.theme.ThemeManager.uiConfig.value.backgroundImageUri)
+    }
+
+    @Test
+    fun testNewgroundsParser50MbLibraryModelsAndAutoSaveImports() {
+        val sampleHtml = """
+            <div class="item-audiosubmission" data-author="Waterflame">
+                <a href="/audio/listen/987654"><span>Glorious Morning Remix</span></a>
+                <span class="genre">Electronic</span>
+                <span class="duration">03:45</span>
+            </div>
+        """.trimIndent()
+        val parsed = com.example.data.remote.NewgroundsAudioClient.parseTracksFromHtml(sampleHtml)
+        assertEquals(1, parsed.size)
+        assertEquals("987654", parsed[0].id)
+        assertEquals("Glorious Morning Remix", parsed[0].title)
+        assertEquals("Waterflame", parsed[0].artist)
+        assertEquals(225, parsed[0].durationSec)
+        assertEquals("https://www.newgrounds.com/audio/listen/987654", parsed[0].listenUrl)
+
+        val listenPageHtml = """
+            <script>embedController([{"url":"https:\/\/audio.ngfiles.com\/987000\/987654_Glorious.mp3?f12345"}]);</script>
+        """.trimIndent()
+        val extractedUrl = com.example.data.remote.NewgroundsAudioClient.extractAudioUrlFromListenHtml(listenPageHtml)
+        assertEquals("https://audio.ngfiles.com/987000/987654_Glorious.mp3?f12345", extractedUrl)
+
+        // 50 MB direct upload limit & mediaKind detection
+        assertEquals(52_428_800L, com.example.data.remote.FirestoreVideoLibraryRepository.MAX_UPLOAD_VIDEO_BYTES)
+        val photoClip = com.example.model.VideoLibraryClip(id = "p1", title = "Sky", mimeType = "image/png")
+        val audioClip = com.example.model.VideoLibraryClip(id = "a1", title = "Beat", mimeType = "audio/mpeg")
+        val videoClip = com.example.model.VideoLibraryClip(id = "v1", title = "Clip", mimeType = "video/mp4")
+        assertEquals(com.example.model.LibraryMediaKind.PHOTO, photoClip.mediaKind)
+        assertEquals(com.example.model.LibraryMediaKind.AUDIO, audioClip.mediaKind)
+        assertEquals(com.example.model.LibraryMediaKind.VIDEO, videoClip.mediaKind)
+
+        // External/imported registration saves image/gif/video to Media and audio to Audio
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val tmpDir = java.io.File(app.cacheDir, "import_unit_test").apply { mkdirs() }
+        val gifFile = java.io.File(tmpDir, "anim.gif").apply { writeBytes(byteArrayOf('G'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), '8'.code.toByte(), '9'.code.toByte(), 'a'.code.toByte())) }
+        val audioFile = java.io.File(tmpDir, "track.mp3").apply { writeBytes(byteArrayOf(0x49, 0x44, 0x33, 0x03)) }
+        val gifUri = com.example.data.DeviceMediaScanner.registerExternalFileInStudioLibrary(app, gifFile, "image/gif", "Anim GIF")
+        val audioUri = com.example.data.DeviceMediaScanner.registerExternalFileInStudioLibrary(app, audioFile, "audio/mpeg", "NG Beat")
+        assertTrue(gifUri.toString().contains("anim.gif"))
+        assertTrue(audioUri.toString().contains("track.mp3"))
+    }
+
+    @Test
+    fun testProfessionalUiModePersistenceAndQuickCreateHelpers() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        com.example.data.StudioSettingsManager.resetToDefaults(app)
+        assertEquals(
+            com.example.data.EditorUiMode.STANDARD,
+            com.example.data.StudioSettingsManager.settings.value.editorUiMode
+        )
+
+        com.example.data.StudioSettingsManager.setEditorUiMode(
+            com.example.data.EditorUiMode.PROFESSIONAL,
+            app
+        )
+        com.example.data.StudioSettingsManager.initialize(app, forceReload = true)
+        assertEquals(
+            com.example.data.EditorUiMode.PROFESSIONAL,
+            com.example.data.StudioSettingsManager.settings.value.editorUiMode
+        )
+
+        com.example.data.StudioSettingsManager.resetToDefaults(app)
+        assertEquals(
+            com.example.data.EditorUiMode.STANDARD,
+            com.example.data.StudioSettingsManager.settings.value.editorUiMode
+        )
+
+        com.example.ui.theme.AppLanguage.entries.forEach { lang ->
+            val s = com.example.ui.theme.appStringsFor(lang)
+            assertTrue(s.workspaceUiMode.isNotBlank())
+            assertTrue(s.uiModeStandard.isNotBlank())
+            assertTrue(s.uiModeProfessional.isNotBlank())
+        }
+
+        val repo = ProjectRepository()
+        val vm = com.example.ui.EditorViewModel(repository = repo)
+        vm.createQuickNullClip()
+        vm.createQuickLightClip()
+        vm.createQuickCameraClip()
+        val allTypes = repo.currentProject.value.tracks.flatMap { it.clips }.map { it.type }
+        assertTrue(allTypes.contains(com.example.model.ClipType.NULL_OBJECT))
+        assertTrue(allTypes.contains(com.example.model.ClipType.LIGHT))
+        assertTrue(allTypes.contains(com.example.model.ClipType.CAMERA))
+    }
+
+    @Test
+    fun testProWorkstationTransformFlipResolutionFpsAndTrackVisibility() {
+        val repo = ProjectRepository(seedSampleProjects = true)
+        val vm = com.example.ui.EditorViewModel(repository = repo)
+
+        vm.setProjectResolution(com.example.model.ExportResolution.UHD_4K)
+        vm.setProjectFrameRate(com.example.model.FrameRate.FPS_24)
+        assertEquals(com.example.model.ExportResolution.UHD_4K, repo.currentProject.value.resolution)
+        assertEquals(com.example.model.FrameRate.FPS_24, repo.currentProject.value.frameRate)
+
+        val mainTrack = repo.currentProject.value.tracks.first()
+        val firstClip = mainTrack.clips.first()
+        vm.selectClip(firstClip.id)
+
+        vm.toggleClipFlip(horizontal = true)
+        vm.toggleClipFlip(horizontal = false)
+        vm.setClipOpacity(0.45f)
+
+        val updatedClip = repo.currentProject.value.findClip(firstClip.id)!!
+        assertTrue(updatedClip.baseTransform.flipX)
+        assertTrue(updatedClip.baseTransform.flipY)
+        assertEquals(0.45f, updatedClip.baseTransform.opacity, 0.01f)
+
+        val eval = KeyframeEvaluator.evaluateClipTransform(updatedClip, updatedClip.startTimeMs)
+        assertTrue(eval.flipX)
+        assertTrue(eval.flipY)
+        assertEquals(0.45f, eval.opacity, 0.01f)
+
+        val json = com.example.data.local.ProjectJsonCodec.encode(repo.currentProject.value)
+        val decoded = com.example.data.local.ProjectJsonCodec.decode(json)!!
+        val decodedClip = decoded.findClip(firstClip.id)!!
+        assertTrue(decodedClip.baseTransform.flipX)
+        assertTrue(decodedClip.baseTransform.flipY)
+
+        assertTrue(mainTrack.isVisible)
+        vm.toggleTrackVisibility(mainTrack.id)
+        assertFalse(repo.currentProject.value.tracks.first { it.id == mainTrack.id }.isVisible)
+        vm.toggleTrackVisibility(mainTrack.id)
+        assertTrue(repo.currentProject.value.tracks.first { it.id == mainTrack.id }.isVisible)
+    }
+
+    @Test
+    fun testUnlimitedTransformValuesPositionScaleAndMultiTurnRotation() {
+        val repo = ProjectRepository(seedSampleProjects = true)
+        val vm = com.example.ui.EditorViewModel(repository = repo)
+        val clip = repo.currentProject.value.tracks.first().clips.first()
+        vm.selectClip(clip.id)
+        vm.seek(clip.startTimeMs)
+
+        // Large coordinates well beyond old ±500px bounds
+        vm.setMovePosition(4200f, -3100f, 2500f)
+        // Large scale well beyond old 5x cap
+        vm.setScaleValues(14.5f, 18.25f)
+        // Multi-turn rotation well beyond old ±360° bounds
+        vm.setRotationValue(1080f)
+        vm.adjustRotationDelta(360f)
+
+        val evaluated = KeyframeEvaluator.evaluateClipTransform(
+            repo.currentProject.value.findClip(clip.id)!!,
+            clip.startTimeMs
+        )
+        assertEquals(4200f, evaluated.positionX, 0.01f)
+        assertEquals(-3100f, evaluated.positionY, 0.01f)
+        assertEquals(2500f, evaluated.positionZ, 0.01f)
+        assertEquals(14.5f, evaluated.scaleX, 0.01f)
+        assertEquals(18.25f, evaluated.scaleY, 0.01f)
+        assertEquals(1440f, evaluated.rotation, 0.01f)
+
+        // World transform with scale > 12x should remain unclamped
+        val worldEval = KeyframeEvaluator.evaluateClipWorldTransform(
+            repo.currentProject.value.findClip(clip.id)!!,
+            repo.currentProject.value,
+            clip.startTimeMs
+        )
+        assertEquals(14.5f, worldEval.scaleX, 0.01f)
+        assertEquals(18.25f, worldEval.scaleY, 0.01f)
+
+        // Negative multi-turn rotation + delta adjustments remain unclamped
+        vm.setRotationValue(-720f)
+        vm.adjustMoveDelta(1000f, -500f, null)
+        val afterDelta = KeyframeEvaluator.evaluateClipTransform(
+            repo.currentProject.value.findClip(clip.id)!!,
+            clip.startTimeMs
+        )
+        assertEquals(5200f, afterDelta.positionX, 0.01f)
+        assertEquals(-3600f, afterDelta.positionY, 0.01f)
+        assertEquals(-720f, afterDelta.rotation, 0.01f)
+    }
+
+    @Test
+    fun testThemedTrackColorsMatchMonochromeLightAndCustomPalettes() {
+        val monoPalette = com.example.ui.theme.paletteForPreset(com.example.ui.theme.AppThemePreset.MONOCHROME)
+        val lightPalette = com.example.ui.theme.paletteForPreset(com.example.ui.theme.AppThemePreset.MINIMAL_LIGHT)
+        val customBright = com.example.ui.theme.paletteForCustomTheme(
+            com.example.ui.theme.CustomThemeDefinition(
+                id = "bright_paper_test",
+                name = "Bright Paper",
+                isLight = true,
+                backgroundHex = 0xFFF8FAFC,
+                surfaceHex = 0xFFFFFFFF,
+                accentPrimaryHex = 0xFF0EA5E9,
+                accentSecondaryHex = 0xFF8B5CF6,
+                accentTertiaryHex = 0xFFF59E0B
+            )
+        )
+
+        com.example.model.TrackType.entries.forEach { trackType ->
+            val monoFill = com.example.ui.theme.themedTrackColor(trackType, monoPalette)
+            assertEquals(monoFill.red, monoFill.green, 0.001f)
+            assertEquals(monoFill.green, monoFill.blue, 0.001f)
+            assertEquals(
+                androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+                com.example.ui.theme.contrastForegroundFor(monoFill)
+            )
+            val monoStroke = com.example.ui.theme.themedTrackStrokeColor(trackType, monoPalette)
+            assertEquals(monoStroke.red, monoStroke.green, 0.001f)
+
+            val lightFill = com.example.ui.theme.themedTrackColor(trackType, lightPalette)
+            assertEquals(
+                androidx.compose.ui.graphics.Color(0xFF0A0F18),
+                com.example.ui.theme.contrastForegroundFor(lightFill)
+            )
+            val lightStroke = com.example.ui.theme.themedTrackStrokeColor(trackType, lightPalette)
+            assertTrue(lightStroke != lightFill)
+
+            val customFill = com.example.ui.theme.themedTrackColor(trackType, customBright)
+            assertEquals(
+                androidx.compose.ui.graphics.Color(0xFF0A0F18),
+                com.example.ui.theme.contrastForegroundFor(customFill)
+            )
+            assertTrue(customFill != monoFill)
+        }
+    }
+
+    @Test
+    fun testAiColorizeDialogStateToggleClearsFeedback() {
+        val repo = ProjectRepository(seedSampleProjects = true)
+        val vm = com.example.ui.EditorViewModel(repository = repo)
+        assertFalse(vm.showAiColorizeDialog.value)
+
+        vm.setShowAiColorizeDialog(true)
+        assertTrue(vm.showAiColorizeDialog.value)
+
+        vm.setShowAiColorizeDialog(false)
+        assertFalse(vm.showAiColorizeDialog.value)
+        assertNull(vm.aiStatusMessage.value)
+        assertNull(vm.aiSuccessFeedback.value)
+    }
+
+    @Test
+    fun testEffectCompositorTransformsOpticalBlurRgbSplitAndGlitchSlices() {
+        val shakeFx = com.example.model.VideoEffect(
+            type = com.example.model.EffectType.CAMERA_SHAKE,
+            kernel = com.example.model.EffectKernel.CAMERA_SHAKE,
+            intensity = 0.8f,
+            paramA = 0.7f,
+            paramC = 0.5f
+        )
+        val shakeMod = com.example.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(shakeFx),
+            clipLocalMs = 350L,
+            globalTimeMs = 350L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(shakeMod.scaleXMult > 1.04f)
+        assertTrue(shakeMod.scaleYMult > 1.04f)
+        assertTrue(kotlin.math.abs(shakeMod.offsetX) > 0.1f || kotlin.math.abs(shakeMod.offsetY) > 0.1f)
+        assertTrue(shakeMod.hasTransformModulation)
+
+        val zoomFx = com.example.model.VideoEffect(
+            type = com.example.model.EffectType.WAVE_WARP,
+            kernel = com.example.model.EffectKernel.ZOOM_PULSE,
+            intensity = 0.9f,
+            paramA = 0.8f,
+            paramC = 0.6f,
+            variantEnabled = true
+        )
+        val zoomMod = com.example.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(zoomFx),
+            clipLocalMs = 560L,
+            globalTimeMs = 560L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(zoomMod.scaleXMult > 1.02f)
+
+        val blurFx = com.example.model.VideoEffect(
+            type = com.example.model.EffectType.MOTION_BLUR,
+            kernel = com.example.model.EffectKernel.GAUSSIAN_BLUR,
+            intensity = 0.75f,
+            paramA = 0.8f
+        )
+        val blurMod = com.example.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(blurFx),
+            clipLocalMs = 200L,
+            globalTimeMs = 200L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(blurMod.blurPassRadiusPx > 1f)
+        assertEquals(com.example.model.EffectKernel.GAUSSIAN_BLUR, blurMod.blurKernelMode)
+
+        val ortonFx = com.example.model.VideoEffect(
+            type = com.example.model.EffectType.GLOW,
+            kernel = com.example.model.EffectKernel.ORTON_DIFFUSION,
+            intensity = 0.8f,
+            paramA = 0.7f,
+            paramC = 0.6f
+        )
+        val ortonMod = com.example.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(ortonFx),
+            clipLocalMs = 200L,
+            globalTimeMs = 200L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(ortonMod.bloomIntensity > 0.3f)
+        assertTrue(ortonMod.blurPassRadiusPx > 1f)
+        assertNotNull(ortonMod.combinedColorMatrix)
+
+        val motionFx = com.example.model.VideoEffect(
+            type = com.example.model.EffectType.MOTION_BLUR,
+            kernel = com.example.model.EffectKernel.MOTION_BLUR,
+            intensity = 0.8f,
+            paramA = 0.6f
+        )
+        val motionMod = com.example.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(motionFx),
+            clipLocalMs = 200L,
+            globalTimeMs = 200L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(motionMod.motionBlurDistancePx > 2f)
+
+        val radialFx = com.example.model.VideoEffect(
+            type = com.example.model.EffectType.MOTION_BLUR,
+            kernel = com.example.model.EffectKernel.RADIAL_BLUR,
+            intensity = 0.8f,
+            paramA = 0.7f
+        )
+        val radialMod = com.example.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(radialFx),
+            clipLocalMs = 200L,
+            globalTimeMs = 200L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(radialMod.radialBlurZoomStrength > 0.01f)
+
+        val rgbFx = com.example.model.VideoEffect(
+            type = com.example.model.EffectType.CHROMATIC_ABERRATION,
+            kernel = com.example.model.EffectKernel.CHROMATIC_ABERRATION,
+            intensity = 0.8f,
+            paramA = 0.7f
+        )
+        val rgbMod = com.example.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(rgbFx),
+            clipLocalMs = 200L,
+            globalTimeMs = 200L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(rgbMod.rgbSplitPx > 1f)
+
+        val vhsFx = com.example.model.VideoEffect(
+            type = com.example.model.EffectType.CHROMATIC_ABERRATION,
+            kernel = com.example.model.EffectKernel.VHS_TRACKING,
+            intensity = 0.8f,
+            paramA = 0.7f
+        )
+        val vhsMod = com.example.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(vhsFx),
+            clipLocalMs = 250L,
+            globalTimeMs = 250L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(vhsMod.glitchSlices.isNotEmpty())
+        assertTrue(vhsMod.rgbSplitPx > 1f)
+
+        // Disabled or out-of-window effects produce no modulation
+        val disabledMod = com.example.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(shakeFx.copy(isEnabled = false), vhsFx.copy(startOffsetMs = 2000L)),
+            clipLocalMs = 300L,
+            globalTimeMs = 300L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertFalse(disabledMod.hasTransformModulation)
+        assertEquals(0f, disabledMod.blurPassRadiusPx, 0.001f)
+        assertEquals(0f, disabledMod.rgbSplitPx, 0.001f)
+        assertTrue(disabledMod.glitchSlices.isEmpty())
+    }
+
+    @Test
+    fun testEffectCompositorColorMatricesForOpticalFilters() {
+        val kernels = listOf(
+            com.example.model.EffectKernel.SHARPEN_CLARITY,
+            com.example.model.EffectKernel.NIGHT_VISION,
+            com.example.model.EffectKernel.THERMAL_HEAT,
+            com.example.model.EffectKernel.DUOTONE_GRADE,
+            com.example.model.EffectKernel.SOLARIZE_INVERT
+        )
+        val matrices = kernels.map { k ->
+            val fx = com.example.model.VideoEffect(
+                type = k.toLegacyEffectType(),
+                kernel = k,
+                intensity = 1.0f,
+                paramA = 0.8f,
+                colorHex = 0xFFFF9922L,
+                secondaryColorHex = 0xFF102048L,
+                supportsSecondaryColor = true,
+                variantEnabled = (k == com.example.model.EffectKernel.SOLARIZE_INVERT)
+            )
+            val mod = com.example.engine.EffectCompositor.evaluateClipModulation(
+                effects = listOf(fx),
+                clipLocalMs = 400L,
+                globalTimeMs = 400L,
+                canvasW = 1080f,
+                canvasH = 1920f,
+                scaleRef = 1.0f
+            )
+            assertNotNull("Expected matrix for $k", mod.combinedColorMatrix)
+            assertEquals(20, mod.combinedColorMatrix!!.size)
+            mod.combinedColorMatrix!!
+        }
+
+        // Night Vision emphasizes green luminance gain over red/blue
+        val nvg = matrices[1]
+        assertTrue(nvg[6] > nvg[0])
+        assertTrue(nvg[6] > nvg[12])
+
+        // Full-mix inverted Solarize matrix negates diagonal scale factors and offsets by +255
+        val solar = matrices[4]
+        assertTrue(solar[0] < -0.9f)
+        assertTrue(solar[4] > 240f)
+
+        val redIso = com.example.engine.EffectCompositor.createChannelIsolationMatrix(1f, 0f, 0f)
+        assertEquals(1f, redIso[0], 0.001f)
+        assertEquals(0f, redIso[6], 0.001f)
+        assertEquals(0f, redIso[12], 0.001f)
+
+        val combined = com.example.engine.EffectCompositor.combineColorMatrices(matrices[0], redIso)
+        assertNotNull(combined)
+        assertEquals(20, combined!!.size)
+        assertEquals(0f, combined[6], 0.001f)
+        assertEquals(0f, combined[12], 0.001f)
+    }
+
+    @Test
+    fun testMediaLibraryPermissionSnapshotAndManifestDeclarations() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val pkgInfo = app.packageManager.getPackageInfo(
+            app.packageName,
+            android.content.pm.PackageManager.GET_PERMISSIONS
+        )
+        val requested = pkgInfo.requestedPermissions?.toSet().orEmpty()
+        assertTrue(android.Manifest.permission.READ_MEDIA_IMAGES in requested)
+        assertTrue(android.Manifest.permission.READ_MEDIA_VIDEO in requested)
+        assertTrue(android.Manifest.permission.READ_MEDIA_AUDIO in requested)
+        assertTrue(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED in requested)
+
+        assertEquals(
+            listOf(
+                android.Manifest.permission.READ_MEDIA_IMAGES,
+                android.Manifest.permission.READ_MEDIA_VIDEO,
+                android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            ),
+            com.example.util.MediaPermissionHelper.getVisualMediaPermissionsForSdk(34)
+        )
+        assertEquals(
+            listOf(
+                android.Manifest.permission.READ_MEDIA_IMAGES,
+                android.Manifest.permission.READ_MEDIA_VIDEO
+            ),
+            com.example.util.MediaPermissionHelper.getVisualMediaPermissionsForSdk(33)
+        )
+        assertEquals(
+            listOf(android.Manifest.permission.READ_EXTERNAL_STORAGE),
+            com.example.util.MediaPermissionHelper.getVisualMediaPermissionsForSdk(32)
+        )
+        assertEquals(
+            listOf(android.Manifest.permission.READ_MEDIA_AUDIO),
+            com.example.util.MediaPermissionHelper.getAudioLibraryPermissionsForSdk(33)
+        )
+        assertEquals(
+            listOf(android.Manifest.permission.READ_EXTERNAL_STORAGE),
+            com.example.util.MediaPermissionHelper.getAudioLibraryPermissionsForSdk(32)
+        )
+
+        val shadowApp = org.robolectric.Shadows.shadowOf(app)
+        val helper = com.example.util.MediaPermissionHelper(app)
+
+        shadowApp.denyPermissions(
+            android.Manifest.permission.READ_MEDIA_IMAGES,
+            android.Manifest.permission.READ_MEDIA_VIDEO,
+            android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+            android.Manifest.permission.READ_MEDIA_AUDIO
+        )
+        val deniedSnap = helper.evaluateMediaLibrary()
+        assertFalse(deniedSnap.hasAnyVisualMediaAccess)
+        assertFalse(deniedSnap.hasAudioLibraryAccess)
+        assertFalse(deniedSnap.hasAllMediaAccess)
+
+        shadowApp.grantPermissions(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        val partialSnap = helper.evaluateMediaLibrary()
+        assertTrue(partialSnap.hasPartialVisualMediaAccess)
+        assertTrue(partialSnap.hasAnyVisualMediaAccess)
+        assertFalse(partialSnap.hasFullVisualMediaAccess)
+
+        shadowApp.grantPermissions(
+            android.Manifest.permission.READ_MEDIA_IMAGES,
+            android.Manifest.permission.READ_MEDIA_VIDEO,
+            android.Manifest.permission.READ_MEDIA_AUDIO
+        )
+        val fullSnap = helper.evaluateMediaLibrary()
+        assertTrue(fullSnap.hasFullVisualMediaAccess)
+        assertTrue(fullSnap.hasAudioLibraryAccess)
+        assertTrue(fullSnap.hasAllMediaAccess)
+        assertTrue(fullSnap.missingVisualPermissions.isEmpty())
+        assertTrue(fullSnap.missingAudioPermissions.isEmpty())
+    }
+
+    @Test
+    fun testExpanded3DMeshCatalogAndNonUniformTransforms() {
+        assertEquals(16, com.example.model.Primitive3DShape.entries.size)
+        assertEquals(24, com.example.model.Library3DModel.entries.size)
+
+        com.example.model.Primitive3DShape.entries.forEach { shape ->
+            val mesh = com.example.engine.Mesh3DParser.buildPrimitiveMesh(shape, 0.45f)
+            assertTrue("Expected vertices for $shape", mesh.vertices.isNotEmpty())
+            assertTrue("Expected faces for $shape", mesh.faces.isNotEmpty())
+            assertTrue("Expected finite vertices for $shape", mesh.vertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+            assertTrue("Valid face indices for $shape", mesh.faces.all {
+                it.i0 in mesh.vertices.indices && it.i1 in mesh.vertices.indices && it.i2 in mesh.vertices.indices
+            })
+        }
+
+        com.example.model.Library3DModel.entries.forEach { libModel ->
+            val mesh = com.example.engine.Mesh3DParser.buildLibraryMesh(libModel, 0.45f)
+            assertTrue("Expected vertices for $libModel", mesh.vertices.isNotEmpty())
+            assertTrue("Expected faces for $libModel", mesh.faces.isNotEmpty())
+            assertTrue("Expected finite vertices for $libModel", mesh.vertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+            assertTrue("Valid face indices for $libModel", mesh.faces.all {
+                it.i0 in mesh.vertices.indices && it.i1 in mesh.vertices.indices && it.i2 in mesh.vertices.indices
+            })
+        }
+
+        val base = com.example.model.Model3DConfig(
+            source = com.example.model.Model3DSource.PRIMITIVE,
+            primitiveShape = com.example.model.Primitive3DShape.STAR_3D,
+            materialColorHex = 0xFFFF3D9AL,
+            edgeColorHex = 0xFF00E5FFL
+        )
+        val kfs = listOf(
+            com.example.model.Keyframe3DEntry(
+                timeMs = 0L,
+                posX = -2.0f,
+                posY = -1.5f,
+                depthZ = -1.0f,
+                rotationX = -270f,
+                rotationY = -180f,
+                rotationZ = -360f,
+                modelScale = 0.5f,
+                scaleX = 0.6f,
+                scaleY = 1.0f,
+                scaleZ = 1.4f,
+                easingLabel = "Linear"
+            ),
+            com.example.model.Keyframe3DEntry(
+                timeMs = 1000L,
+                posX = 2.0f,
+                posY = 1.5f,
+                depthZ = 3.0f,
+                rotationX = 270f,
+                rotationY = 180f,
+                rotationZ = 360f,
+                modelScale = 2.5f,
+                scaleX = 1.8f,
+                scaleY = 2.2f,
+                scaleZ = 0.8f,
+                easingLabel = "Linear"
+            )
+        )
+        val mid = com.example.model.Studio3DAnimationEvaluator.evaluateAt(base, kfs, 500L)
+        assertEquals(0.0f, mid.posX, 0.01f)
+        assertEquals(0.0f, mid.posY, 0.01f)
+        assertEquals(1.0f, mid.depthZ, 0.01f)
+        assertEquals(0.0f, mid.rotationX, 0.01f)
+        assertEquals(0.0f, mid.rotationZ, 0.01f)
+        assertEquals(1.5f, mid.modelScale, 0.01f)
+        assertEquals(1.2f, mid.scaleX, 0.01f)
+        assertEquals(1.6f, mid.scaleY, 0.01f)
+        assertEquals(1.1f, mid.scaleZ, 0.01f)
+    }
+
+    @Test
+    fun testStudio3DMultiObjectSceneStoreAndCodecRoundTrip() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        com.example.data.Studio3DObjectStore.clearAll(app)
+
+        val objA = com.example.model.Studio3DSceneObject(
+            id = "obj_a",
+            name = "Hero Fighter",
+            config = com.example.model.Model3DConfig(
+                source = com.example.model.Model3DSource.LIBRARY_MODEL,
+                libraryModel = com.example.model.Library3DModel.SPACESHIP_FIGHTER,
+                posX = -1.4f,
+                posY = 0.8f,
+                depthZ = 1.5f,
+                rotationX = 240f,
+                rotationY = -300f,
+                rotationZ = 45f,
+                modelScale = 1.8f,
+                scaleX = 1.45f,
+                scaleY = 0.85f,
+                scaleZ = 1.25f,
+                materialColorHex = 0xFFFF2E63L,
+                edgeColorHex = 0xFF00F5D4L
+            ),
+            isVisible = true
+        )
+        val objB = com.example.model.Studio3DSceneObject(
+            id = "obj_b",
+            name = "Gold Star",
+            config = com.example.model.Model3DConfig(
+                source = com.example.model.Model3DSource.PRIMITIVE,
+                primitiveShape = com.example.model.Primitive3DShape.STAR_3D,
+                posX = 1.2f,
+                posY = -0.6f,
+                materialColorHex = 0xFFFFD600L,
+                edgeColorHex = 0xFFFFFFFFL
+            ),
+            isVisible = false
+        )
+
+        val saved = com.example.data.Studio3DObjectStore.saveCreation(
+            context = app,
+            name = "Dual Ship Scene",
+            config = objA.config,
+            durationMs = 6000L,
+            sceneObjects = listOf(objA, objB)
+        )
+        com.example.data.Studio3DObjectStore.initialize(app, forceReload = true)
+        val reloaded = com.example.data.Studio3DObjectStore.creations.value.firstOrNull { it.id == saved.id }
+        assertNotNull(reloaded)
+        assertEquals(2, reloaded!!.sceneObjects.size)
+        assertEquals(1.45f, reloaded.sceneObjects[0].config.scaleX, 0.001f)
+        assertEquals(0.85f, reloaded.sceneObjects[0].config.scaleY, 0.001f)
+        assertEquals(1.25f, reloaded.sceneObjects[0].config.scaleZ, 0.001f)
+        assertEquals(0xFF00F5D4L, reloaded.sceneObjects[0].config.edgeColorHex)
+        assertFalse(reloaded.sceneObjects[1].isVisible)
+
+        val clip = com.example.model.ClipItem(
+            id = "clip_3d_roundtrip",
+            trackId = "track_3d",
+            title = "Dual Ship Layer",
+            type = com.example.model.ClipType.MODEL_3D,
+            durationMs = 5000L,
+            startTimeMs = 0L,
+            model3dConfig = objA.config
+        )
+        val track = com.example.model.Track(
+            id = "track_3d",
+            name = "3D Overlay",
+            type = com.example.model.TrackType.OVERLAY,
+            clips = listOf(clip)
+        )
+        val project = com.example.model.Project(
+            id = "proj_3d_test",
+            title = "3D Roundtrip",
+            tracks = listOf(track)
+        )
+        val encoded = com.example.data.local.ProjectJsonCodec.encode(project)
+        val decoded = com.example.data.local.ProjectJsonCodec.decode(encoded)!!
+        val decodedClip = decoded.findClip("clip_3d_roundtrip")!!
+        assertNotNull(decodedClip.model3dConfig)
+        assertEquals(1.45f, decodedClip.model3dConfig!!.scaleX, 0.001f)
+        assertEquals(0.85f, decodedClip.model3dConfig!!.scaleY, 0.001f)
+        assertEquals(1.25f, decodedClip.model3dConfig!!.scaleZ, 0.001f)
+        assertEquals(0xFF00F5D4L, decodedClip.model3dConfig!!.edgeColorHex)
+        assertEquals(0xFFFF2E63L, decodedClip.model3dConfig!!.materialColorHex)
+    }
+
+    @Test
+    fun testVideoEffectMotionCurvePlaybackModeAndJsonRoundTrip() {
+        val fx = com.example.model.VideoEffect(
+            id = "fx_curve_mode",
+            type = com.example.model.EffectType.CAMERA_SHAKE,
+            kernel = com.example.model.EffectKernel.CAMERA_SHAKE,
+            intensity = 0.8f,
+            speed = 1.2f,
+            startOffsetMs = 0L,
+            durationMs = 2000L,
+            motionCurve = "Ease In",
+            playbackMode = "Ping Pong"
+        )
+        assertEquals(0f, fx.applyCurve(0f), 0.001f)
+        assertEquals(0.125f, fx.applyCurve(0.5f), 0.001f)
+        assertEquals(1f, fx.applyCurve(1f), 0.001f)
+
+        val onceFx = fx.copy(playbackMode = "Once", motionCurve = "Linear")
+        assertEquals(0.5f, onceFx.applyCurve(0.5f), 0.001f)
+
+        val modPingPong = com.example.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(fx),
+            clipLocalMs = 800L,
+            globalTimeMs = 800L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(modPingPong.hasTransformModulation)
+
+        val clip = com.example.model.ClipItem(
+            id = "clip_fx_opts",
+            trackId = "track_main",
+            title = "FX Clip",
+            type = com.example.model.ClipType.VIDEO_SAMPLE,
+            durationMs = 5000L,
+            startTimeMs = 0L,
+            effects = listOf(fx)
+        )
+        val project = com.example.model.Project(
+            id = "proj_fx_opts",
+            title = "Effect Options Roundtrip",
+            tracks = listOf(
+                com.example.model.Track(
+                    id = "track_main",
+                    name = "Main",
+                    type = com.example.model.TrackType.OVERLAY,
+                    clips = listOf(clip)
+                )
+            )
+        )
+        val decoded = com.example.data.local.ProjectJsonCodec.decode(
+            com.example.data.local.ProjectJsonCodec.encode(project)
+        )!!
+        val decodedFx = decoded.findClip("clip_fx_opts")!!.effects.first()
+        assertEquals("Ease In", decodedFx.motionCurve)
+        assertEquals("Ping Pong", decodedFx.playbackMode)
+    }
 }
+
+

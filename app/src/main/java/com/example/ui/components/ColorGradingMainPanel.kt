@@ -68,7 +68,7 @@ fun ColorGradingMainPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(palette.darkBg)
+            .background(Color.Transparent)
     ) {
         // Sub-tabs row
         LazyRow(
@@ -130,6 +130,36 @@ fun ColorGradingMainPanel(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                         fontSize = 11.sp
                     )
+                }
+            }
+            item {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.surfaceVariant)
+                        .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                        .clickable { onUpdateSettings(ColorGradingSettings()) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .testTag("color_grading_reset_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Reset Color Grading",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Reset",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.sp
+                        )
+                    }
                 }
             }
         }

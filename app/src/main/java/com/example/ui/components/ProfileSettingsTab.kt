@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,11 +37,14 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Visibility
@@ -50,6 +59,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -75,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.EditorUiMode
 import com.example.data.StudioSettingsManager
 import com.example.engine.gpu.PreviewRenderScale
 import com.example.model.AspectRatio
@@ -82,8 +94,12 @@ import com.example.model.ExportResolution
 import com.example.model.FrameRate
 import com.example.ui.CloudSyncState
 import com.example.ui.EditorViewModel
+import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.StudioUiStyle
 import com.example.ui.theme.ThemeManager
 import com.example.ui.theme.studioPalette
+import com.example.ui.theme.studioStrings
+import com.example.ui.theme.studioUiConfig
 
 @Composable
 fun ProfileSettingsTab(
@@ -96,9 +112,13 @@ fun ProfileSettingsTab(
     onSignInClicked: (() -> Unit)?,
     onOpenThemePicker: () -> Unit,
     onOpenVideoLibrary: () -> Unit,
+    showEmbeddedSettings: Boolean = true,
+    onOpenSettingsTab: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
+    val strings = studioStrings()
     val context = LocalContext.current
 
     Column(
@@ -283,45 +303,130 @@ fun ProfileSettingsTab(
                 }
             }
 
-            HorizontalDivider(color = palette.divider)
+            if (showEmbeddedSettings) {
+                HorizontalDivider(color = palette.divider)
 
-            StudioSettingsContent(
-                viewModel = viewModel,
-                onOpenThemePicker = onOpenThemePicker,
-                onOpenVideoLibrary = onOpenVideoLibrary,
-                onAddVideoToLibrary = onOpenVideoLibrary,
-                footerExtra = {
-                    OutlinedButton(
-                        onClick = {
-                            StudioSettingsManager.resetToDefaults(context)
-                            val defaults = StudioSettingsManager.settings.value
-                            viewModel.setHardwareAccelerationEnabled(defaults.defaultHardwareAcceleration)
-                            viewModel.setPreviewRenderScale(defaults.defaultPreviewScale)
-                            viewModel.setMagneticSnapEnabled(defaults.defaultMagneticSnap)
-                            viewModel.setUseProxiesEnabled(defaults.defaultUseProxies)
-                        },
-                        border = BorderStroke(1.dp, palette.border),
-                        shape = RoundedCornerShape(10.dp),
+                StudioSettingsContent(
+                    viewModel = viewModel,
+                    onOpenThemePicker = onOpenThemePicker,
+                    onOpenVideoLibrary = onOpenVideoLibrary,
+                    onAddVideoToLibrary = onOpenVideoLibrary,
+                    footerExtra = {
+                        OutlinedButton(
+                            onClick = {
+                                StudioSettingsManager.resetToDefaults(context)
+                                ThemeManager.resetUiConfig(context)
+                                val defaults = StudioSettingsManager.settings.value
+                                viewModel.setHardwareAccelerationEnabled(defaults.defaultHardwareAcceleration)
+                                viewModel.setPreviewRenderScale(defaults.defaultPreviewScale)
+                                viewModel.setMagneticSnapEnabled(defaults.defaultMagneticSnap)
+                                viewModel.setUseProxiesEnabled(defaults.defaultUseProxies)
+                            },
+                            border = BorderStroke(1.dp, palette.border),
+                            shape = uiConfig.buttonShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(uiConfig.scaledDp(48f))
+                                .testTag("settings_reset_defaults_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.RestartAlt,
+                                contentDescription = null,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.resetDefaults, color = palette.textSecondary, fontSize = 12.sp)
+                        }
+                    }
+                )
+            } else {
+                HorizontalDivider(color = palette.divider)
+                if (onOpenSettingsTab != null) {
+                    Surface(
+                        color = palette.cardBg,
+                        shape = uiConfig.cardShape,
+                        border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("settings_reset_defaults_button")
+                            .minimumInteractiveComponentSize()
+                            .clip(uiConfig.cardShape)
+                            .clickable(onClick = onOpenSettingsTab)
+                            .testTag("profile_open_settings_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.RestartAlt,
-                            contentDescription = null,
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reset Settings to Defaults", color = palette.textSecondary, fontSize = 12.sp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = strings.settingsTitle,
+                                    tint = palette.accentPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = strings.settingsTitle,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                    Text(
+                                        text = "${strings.languageLabel} • 10 UI Styles • ${strings.backgroundImageLabel}",
+                                        color = palette.textMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            Text(
+                                text = strings.openStudio,
+                                color = palette.accentPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
-            )
+                OutlinedButton(
+                    onClick = onOpenThemePicker,
+                    border = BorderStroke(1.dp, palette.border),
+                    shape = uiConfig.buttonShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(uiConfig.scaledDp(48f))
+                        .testTag("profile_open_themes_button")
+                ) {
+                    Icon(Icons.Default.Palette, contentDescription = null, tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.customThemes, color = palette.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = onOpenVideoLibrary,
+                    border = BorderStroke(1.dp, palette.border),
+                    shape = uiConfig.buttonShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(uiConfig.scaledDp(48f))
+                        .testTag("profile_open_library_button")
+                ) {
+                    Icon(Icons.Default.VideoLibrary, contentDescription = null, tint = palette.accentSecondary, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.videoLibrary, color = palette.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StudioSettingsContent(
     viewModel: EditorViewModel? = null,
@@ -331,9 +436,19 @@ fun StudioSettingsContent(
     footerExtra: (@Composable () -> Unit)? = null
 ) {
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
+    val strings = studioStrings()
     val context = LocalContext.current
     val settings by StudioSettingsManager.settings.collectAsStateWithLifecycle()
     val activeThemeName by ThemeManager.activeThemeName.collectAsStateWithLifecycle()
+
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            ThemeManager.setBackgroundImageUri(uri, context)
+        }
+    }
 
     var cacheRefreshTick by remember { mutableIntStateOf(0) }
     var cacheFeedback by remember { mutableStateOf<String?>(null) }
@@ -348,16 +463,115 @@ fun StudioSettingsContent(
     val isAdminUnlocked = viewModel?.videoLibraryAdminUnlocked?.collectAsStateWithLifecycle()?.value ?: false
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // 1. Appearance & Custom Themes
-        SettingsSectionHeader(title = "APPEARANCE & THEME")
+        // -1. Workspace UI Mode Switcher (Standard Mobile vs Professional Workstation)
+        SettingsSectionHeader(title = strings.workspaceUiMode.uppercase())
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_ui_mode_row"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            EditorUiMode.entries.forEach { mode ->
+                val isSelected = settings.editorUiMode == mode
+                val displayTitle = when (mode) {
+                    EditorUiMode.STANDARD -> strings.uiModeStandard
+                    EditorUiMode.PROFESSIONAL -> strings.uiModeProfessional
+                }
+                Surface(
+                    color = if (isSelected) palette.accentContainer else palette.surfaceVariant,
+                    shape = uiConfig.cardShape,
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) palette.accentPrimary else palette.border
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(uiConfig.cardShape)
+                        .clickable { StudioSettingsManager.setEditorUiMode(mode, context) }
+                        .testTag("settings_ui_mode_${mode.name.lowercase()}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = displayTitle,
+                            color = if (isSelected) palette.onAccentContainer else palette.textPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = mode.tagline,
+                            color = if (isSelected) palette.onAccentContainer.copy(alpha = 0.85f) else palette.textMuted,
+                            fontSize = 10.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = palette.divider)
+
+        // 0. Language Selector (10 Languages)
+        SettingsSectionHeader(title = strings.languageLabel.uppercase())
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_language_flow")
+        ) {
+            AppLanguage.entries.forEach { lang ->
+                val active = settings.appLanguage == lang
+                Surface(
+                    color = if (active) palette.accentContainer else palette.surfaceVariant,
+                    shape = uiConfig.chipShape,
+                    border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) palette.accentPrimary else palette.border),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(uiConfig.chipShape)
+                        .clickable { StudioSettingsManager.setAppLanguage(lang, context) }
+                        .testTag("settings_lang_${lang.code}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Language,
+                            contentDescription = null,
+                            tint = if (active) palette.onAccentContainer else palette.textMuted,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = lang.nativeName,
+                            color = if (active) palette.onAccentContainer else palette.textPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = palette.divider)
+
+        // 1. Appearance, Custom Themes, 10 UI Styles, Corners, Button Scale & Wallpaper
+        SettingsSectionHeader(title = strings.customThemes.uppercase())
         Surface(
             color = palette.cardBg,
-            shape = RoundedCornerShape(12.dp),
+            shape = uiConfig.cardShape,
             border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth()
                 .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(uiConfig.cardShape)
                 .clickable(onClick = onOpenThemePicker)
                 .testTag("settings_open_themes_button")
         ) {
@@ -376,9 +590,9 @@ fun StudioSettingsContent(
                     Box(
                         modifier = Modifier
                             .size(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(uiConfig.chipShape)
                             .background(palette.darkBg)
-                            .border(1.dp, palette.border, RoundedCornerShape(8.dp)),
+                            .border(1.dp, palette.border, uiConfig.chipShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -390,7 +604,7 @@ fun StudioSettingsContent(
                     }
                     Column {
                         Text(
-                            text = activeThemeName,
+                            text = "$activeThemeName • ${uiConfig.uiStyle.displayName}",
                             color = palette.textPrimary,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
@@ -398,7 +612,7 @@ fun StudioSettingsContent(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Tap to switch or build custom themes",
+                            text = "Tap to switch or build custom color themes",
                             color = palette.textMuted,
                             fontSize = 11.sp
                         )
@@ -409,6 +623,148 @@ fun StudioSettingsContent(
                     contentDescription = "Customize Theme",
                     tint = palette.accentPrimary,
                     modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Text("${strings.uiStyleLabel} (10 Presets)", color = palette.textSecondary, fontSize = 11.sp)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            StudioUiStyle.entries.forEach { style ->
+                val isStyleSel = uiConfig.uiStyle == style
+                Surface(
+                    color = if (isStyleSel) palette.accentContainer else palette.surfaceVariant,
+                    shape = uiConfig.chipShape,
+                    border = BorderStroke(
+                        width = if (isStyleSel) 1.5.dp else 1.dp,
+                        color = if (isStyleSel) palette.accentPrimary else palette.border
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(uiConfig.chipShape)
+                        .clickable {
+                            ThemeManager.setUiStyle(style, applyStyleDefaults = true, context = context)
+                        }
+                        .testTag("settings_ui_style_${style.name.lowercase()}")
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                        Text(
+                            text = style.displayName,
+                            color = if (isStyleSel) palette.onAccentContainer else palette.textPrimary,
+                            fontWeight = if (isStyleSel) FontWeight.Bold else FontWeight.SemiBold,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "${style.recommendedCornerDp.toInt()}dp • ${(style.recommendedScale * 100).toInt()}%",
+                            color = if (isStyleSel) palette.onAccentContainer.copy(alpha = 0.8f) else palette.textMuted,
+                            fontSize = 9.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // Corner Roundness Slider
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(strings.cornerRadiusLabel, color = palette.textSecondary, fontSize = 11.sp)
+                Text("${uiConfig.cornerRadiusDp.toInt()} dp", color = palette.accentPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Slider(
+                value = uiConfig.cornerRadiusDp,
+                onValueChange = { ThemeManager.setCornerRadiusDp(it, context) },
+                valueRange = 0f..30f,
+                colors = SliderDefaults.colors(
+                    thumbColor = palette.accentPrimary,
+                    activeTrackColor = palette.accentPrimary,
+                    inactiveTrackColor = palette.border
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_corner_radius_slider")
+            )
+        }
+
+        // Button Size Slider
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(strings.buttonSizeLabel, color = palette.textSecondary, fontSize = 11.sp)
+                Text("${(uiConfig.buttonScale * 100).toInt()}%", color = palette.accentPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Slider(
+                value = uiConfig.buttonScale,
+                onValueChange = { ThemeManager.setButtonScale(it, context) },
+                valueRange = 0.8f..1.35f,
+                colors = SliderDefaults.colors(
+                    thumbColor = palette.accentPrimary,
+                    activeTrackColor = palette.accentPrimary,
+                    inactiveTrackColor = palette.border
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_button_scale_slider")
+            )
+        }
+
+        // Background Wallpaper Controls
+        Text(strings.backgroundImageLabel, color = palette.textSecondary, fontSize = 11.sp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    wallpaperPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                border = BorderStroke(1.dp, palette.accentPrimary),
+                shape = uiConfig.buttonShape,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(uiConfig.scaledDp(46f))
+                    .testTag("settings_pick_wallpaper_button")
+            ) {
+                Icon(Icons.Default.Image, contentDescription = null, tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(strings.pickBackgroundImage, color = palette.accentPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+
+            if (uiConfig.backgroundImageUri != null) {
+                OutlinedButton(
+                    onClick = { ThemeManager.setBackgroundImageUri(null, context) },
+                    border = BorderStroke(1.dp, palette.danger),
+                    shape = uiConfig.buttonShape,
+                    modifier = Modifier
+                        .height(uiConfig.scaledDp(46f))
+                        .testTag("settings_clear_wallpaper_button")
+                ) {
+                    Text(strings.clearBackgroundImage, color = palette.danger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        if (uiConfig.backgroundImageUri != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(strings.backgroundDimLabel, color = palette.textSecondary, fontSize = 11.sp)
+                    Text("${(uiConfig.backgroundScrimAlpha * 100).toInt()}%", color = palette.accentPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = uiConfig.backgroundScrimAlpha,
+                    onValueChange = { ThemeManager.setBackgroundScrimAlpha(it, context) },
+                    valueRange = 0.25f..0.95f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = palette.accentPrimary,
+                        activeTrackColor = palette.accentPrimary,
+                        inactiveTrackColor = palette.border
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_wallpaper_dim_slider")
                 )
             }
         }
@@ -832,7 +1188,7 @@ fun StudioSettingsContent(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add Video", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Add Media", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -868,7 +1224,7 @@ fun StudioSettingsContent(
         }
 
         Text(
-            text = "NovaCut Studio • This release will be published soon",
+            text = "Supernova - video editor • This release will be published soon",
             color = palette.textMuted,
             fontSize = 10.sp,
             textAlign = TextAlign.Center,

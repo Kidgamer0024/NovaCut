@@ -426,10 +426,11 @@ open class AiVideoToolsManager {
     open suspend fun generateKineticCaptions(
         sceneDescription: String,
         styleTheme: String,
-        frameBitmap: Bitmap? = null
+        frameBitmap: Bitmap? = null,
+        languageName: String = "English"
     ): List<AiCaptionItem> = withContext(Dispatchers.IO) {
         val prompt = buildString {
-            append("Generate punchy mobile video captions (1-4 words each) timed for a clip about: '$sceneDescription', in the style: '$styleTheme'.")
+            append("Generate punchy mobile video captions (1-4 words each) in $languageName timed for a clip about: '$sceneDescription', in the style: '$styleTheme'.")
             if (frameBitmap != null) {
                 append(" Reference the visual scene in the attached frame.")
             }
@@ -445,33 +446,7 @@ open class AiVideoToolsManager {
                 }
             ).takeIf { it.isNotBlank() }
                 ?: throw IllegalStateException("Gemini returned an empty response for captions.")
-            val json = JSONObject(jsonString)
-            val captionsArr = json.getJSONArray("captions")
-            val result = mutableListOf<AiCaptionItem>()
-
-            for (i in 0 until captionsArr.length()) {
-                val item = captionsArr.getJSONObject(i)
-                val text = item.getString("text")
-                if (text.isBlank()) continue
-                val start = item.optLong("startMs", i * 1500L).coerceAtLeast(0L)
-                val dur = item.optLong("durationMs", 1200L).coerceAtLeast(350L)
-                val isEmp = item.optBoolean("isEmphasis", i % 2 == 0)
-
-                val color = if (isEmp) 0xFF00E5FF else 0xFFFFFFFF
-                result.add(
-                    AiCaptionItem(
-                        text = text,
-                        startOffsetMs = start,
-                        durationMs = dur,
-                        colorHex = color,
-                        isEmphasis = isEmp
-                    )
-                )
-            }
-            if (result.isEmpty()) {
-                throw IllegalStateException("Gemini generated zero caption items.")
-            }
-            result
+            parseCaptionItemsJson(jsonString)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Gemini AI caption generation timed out", e)
             throw IllegalStateException("Gemini AI caption generation timed out. Please retry.", e)
@@ -481,6 +456,79 @@ open class AiVideoToolsManager {
             Log.e(TAG, "Gemini AI caption generation failed", e)
             throw e
         }
+    }
+
+    /**
+     * AI Audio Auto-Captions:
+     * Sends actual extracted project audio bytes to Gemini multimodal inlineData so spoken dialogue,
+     * lyrics, or audible sound cues are detected directly from the audio waveform rather than static text.
+     */
+    open suspend fun generateKineticCaptionsFromAudio(
+        audioBytes: ByteArray,
+        mimeType: String,
+        styleTheme: String,
+        languageName: String = "English",
+        clipTitleHint: String = "Audio Track"
+    ): List<AiCaptionItem> = withContext(Dispatchers.IO) {
+        require(audioBytes.isNotEmpty()) { "Audio payload is empty." }
+        val prompt = """
+            Listen carefully to the attached audio track ("$clipTitleHint") and transcribe the actual spoken words, dialogue, vocals, or key sound cues into short kinetic captions (1 to 5 words per caption) in $languageName.
+            Match startMs and durationMs accurately to when each phrase occurs in the audio recording.
+            Caption visual style theme: "$styleTheme".
+            Set isEmphasis=true only for high-energy keywords or hook phrases.
+            If there is only music or ambient sound without clear speech, describe the musical beats/sound events cleanly at their timestamps.
+        """.trimIndent()
+
+        try {
+            val jsonString = streamJsonWithFallback(
+                primary = captionPrimaryModel,
+                fallback = captionFallbackModel,
+                promptContent = content {
+                    inlineData(audioBytes, mimeType)
+                    text(prompt)
+                }
+            ).takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Gemini returned an empty response for audio transcription.")
+            parseCaptionItemsJson(jsonString)
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Gemini audio auto-caption timed out", e)
+            throw IllegalStateException("Gemini audio auto-caption timed out. Please retry.", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini audio auto-caption failed", e)
+            throw e
+        }
+    }
+
+    private fun parseCaptionItemsJson(jsonString: String): List<AiCaptionItem> {
+        val json = JSONObject(jsonString)
+        val captionsArr = json.getJSONArray("captions")
+        val result = mutableListOf<AiCaptionItem>()
+
+        for (i in 0 until captionsArr.length()) {
+            val item = captionsArr.getJSONObject(i)
+            val text = item.getString("text")
+            if (text.isBlank()) continue
+            val start = item.optLong("startMs", i * 1500L).coerceAtLeast(0L)
+            val dur = item.optLong("durationMs", 1200L).coerceAtLeast(350L)
+            val isEmp = item.optBoolean("isEmphasis", i % 2 == 0)
+
+            val color = if (isEmp) 0xFF00E5FF else 0xFFFFFFFF
+            result.add(
+                AiCaptionItem(
+                    text = text,
+                    startOffsetMs = start,
+                    durationMs = dur,
+                    colorHex = color,
+                    isEmphasis = isEmp
+                )
+            )
+        }
+        if (result.isEmpty()) {
+            throw IllegalStateException("Gemini detected zero speech or audio captions.")
+        }
+        return result
     }
 
     /**

@@ -61,20 +61,24 @@ object EffectRenderer {
             }
 
             EffectKernel.CHROMATIC_ABERRATION, EffectKernel.PRISM_SHIFT -> {
-                val shift = intensity * (6f + detail * 14f).dp.toPx()
-                val angle = timePhase * 0.5f
-                val dx = cos(angle) * shift
-                val dy = sin(angle) * shift * 0.35f
-                drawRect(
-                    color = fxColor.copy(alpha = 0.14f * intensity),
-                    topLeft = Offset(-canvasW / 2f - dx, -canvasH / 2f - dy),
-                    size = Size(canvasW, canvasH)
-                )
-                drawRect(
-                    color = Color(0xFFFF2E63).copy(alpha = 0.14f * intensity),
-                    topLeft = Offset(-canvasW / 2f + dx, -canvasH / 2f + dy),
-                    size = Size(canvasW, canvasH)
-                )
+                // Real channel dispersion is rendered by EffectCompositor on the clip; add only subtle prism edge dispersion shimmer
+                if (altMode || effect.effectiveKernel == EffectKernel.PRISM_SHIFT) {
+                    val cornerR = maxOf(canvasW, canvasH) * 0.72f
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Transparent,
+                                fxColor.copy(alpha = 0.08f * intensity),
+                                secondaryFxColor.copy(alpha = 0.14f * intensity)
+                            ),
+                            center = Offset.Zero,
+                            radius = cornerR
+                        ),
+                        topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
+                        size = Size(canvasW, canvasH)
+                    )
+                }
             }
 
             EffectKernel.GLOW -> {
@@ -118,41 +122,51 @@ object EffectRenderer {
             }
 
             EffectKernel.MOTION_BLUR -> {
-                val streaks = (4 + (detail * 8).toInt()).coerceAtMost(12)
-                for (i in 0 until streaks) {
-                    val yOff = (-canvasH * 0.38f) + (i / streaks.toFloat()) * (canvasH * 0.76f)
-                    val dx = sin(timePhase + i) * 18f * intensity
-                    drawLine(
-                        color = fxColor.copy(alpha = 0.12f * intensity),
-                        start = Offset(-canvasW * 0.45f + dx, yOff),
-                        end = Offset(canvasW * 0.45f + dx, yOff),
-                        strokeWidth = 3.dp.toPx()
-                    )
+                // Directional multi-pass smear is applied directly to clip pixels in EffectCompositor; add crisp subtle air-stream wisps only in Alt Mode
+                if (altMode) {
+                    val streaks = (4 + (detail * 5).toInt()).coerceAtMost(9)
+                    for (i in 0 until streaks) {
+                        val yOff = (-canvasH * 0.36f) + (i / streaks.toFloat()) * (canvasH * 0.72f)
+                        val dx = sin(timePhase * 2f + i) * 14.dp.toPx() * intensity
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, fxColor.copy(alpha = 0.16f * intensity), Color.Transparent)
+                            ),
+                            start = Offset(-canvasW * 0.44f + dx, yOff),
+                            end = Offset(canvasW * 0.44f + dx, yOff),
+                            strokeWidth = 1.5.dp.toPx()
+                        )
+                    }
                 }
             }
 
             EffectKernel.GAUSSIAN_BLUR -> {
-                val layers = 3
-                for (l in 1..layers) {
-                    val scaleFrac = 0.90f - l * 0.12f
-                    drawRoundRect(
-                        color = fxColor.copy(alpha = (0.09f + detail * 0.10f) * intensity / l),
-                        topLeft = Offset(-canvasW * scaleFrac / 2f, -canvasH * scaleFrac / 2f),
-                        size = Size(canvasW * scaleFrac, canvasH * scaleFrac),
-                        cornerRadius = CornerRadius((18f * l).dp.toPx())
+                // Clip blur is handled optically via EffectCompositor multi-tap sampling; add gentle atmospheric edge soften when Alt Mode is active
+                if (altMode) {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.Transparent, fxColor.copy(alpha = 0.10f * intensity)),
+                            center = Offset.Zero,
+                            radius = maxOf(canvasW, canvasH) * 0.68f
+                        ),
+                        topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
+                        size = Size(canvasW, canvasH)
                     )
                 }
             }
 
             EffectKernel.RADIAL_BLUR -> {
-                val rings = (3 + (detail * 5).toInt()).coerceIn(3, 8)
-                for (i in 1..rings) {
-                    val radius = (minOf(canvasW, canvasH) * 0.12f) * i
-                    drawCircle(
-                        color = fxColor.copy(alpha = (0.18f / i) * intensity),
-                        radius = radius,
-                        center = Offset.Zero,
-                        style = Stroke(width = (3f + detail * 4f).dp.toPx())
+                // Clip radial zoom trails are rendered by EffectCompositor; add subtle focal sheen at center
+                if (altMode) {
+                    val r = maxOf(canvasW, canvasH) * 0.58f
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.Transparent, fxColor.copy(alpha = 0.14f * intensity)),
+                            center = Offset.Zero,
+                            radius = r
+                        ),
+                        topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
+                        size = Size(canvasW, canvasH)
                     )
                 }
             }
@@ -238,37 +252,44 @@ object EffectRenderer {
             }
 
             EffectKernel.CAMERA_SHAKE -> {
-                val jitter = (4f + detail * 10f) * intensity
-                val xOff = sin(timePhase * 7f) * jitter
-                val yOff = cos(timePhase * 9f) * jitter
-                drawRect(
-                    color = fxColor.copy(alpha = 0.16f * intensity),
-                    topLeft = Offset(-canvasW * 0.46f + xOff, -canvasH * 0.46f + yOff),
-                    size = Size(canvasW * 0.92f, canvasH * 0.92f),
-                    style = Stroke(width = 1.5.dp.toPx())
-                )
+                // Camera shake moves/rotates/crops the actual clip in EffectCompositor; no cheesy wireframe box on top.
             }
 
             EffectKernel.FILM_GRAIN -> {
-                val count = (18 + (detail * 32).toInt()).coerceAtMost(50)
+                val count = (65 + (detail * 115).toInt()).coerceIn(50, 180)
+                val bucket = (currentTimeMs / 42L).toInt()
+                val grainScale = (0.65f + softness * 0.75f).dp.toPx()
                 for (i in 0 until count) {
-                    val gx = (((i * 73 + (currentTimeMs / 50L).toInt() * 31) % 100) / 100f - 0.5f) * canvasW
-                    val gy = (((i * 137 + (currentTimeMs / 50L).toInt() * 19) % 100) / 100f - 0.5f) * canvasH
+                    val hx = sin(i * 12.9898f + bucket * 78.233f) * 43758.5453f
+                    val hy = sin(i * 93.9898f + bucket * 19.133f) * 24634.6345f
+                    val gx = ((hx - kotlin.math.floor(hx)) - 0.5f) * canvasW
+                    val gy = ((hy - kotlin.math.floor(hy)) - 0.5f) * canvasH
+                    val isDarkGrain = (i % 3 == 0)
+                    val grainCol = if (isDarkGrain) Color.Black else fxColor
+                    val gAlpha = ((0.12f + (i % 4) * 0.04f) * intensity).coerceIn(0f, 0.34f)
                     drawCircle(
-                        color = fxColor.copy(alpha = 0.18f * intensity),
-                        radius = (1f + (i % 2)).dp.toPx(),
+                        color = grainCol.copy(alpha = gAlpha),
+                        radius = grainScale * (0.45f + (i % 3) * 0.28f),
                         center = Offset(gx, gy)
                     )
                 }
             }
 
             EffectKernel.LENS_DISTORTION -> {
-                val radius = canvasW * (0.48f - detail * 0.10f)
-                drawCircle(
-                    color = fxColor.copy(alpha = 0.24f * intensity),
-                    radius = radius,
-                    center = Offset.Zero,
-                    style = Stroke(width = (1.5f + intensity * 2f).dp.toPx())
+                val maxR = maxOf(canvasW, canvasH) * 0.64f
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.28f * intensity),
+                            fxColor.copy(alpha = 0.14f * intensity)
+                        ),
+                        center = Offset.Zero,
+                        radius = maxR
+                    ),
+                    topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
+                    size = Size(canvasW, canvasH)
                 )
             }
 
@@ -354,15 +375,48 @@ object EffectRenderer {
             }
 
             EffectKernel.STARBURST -> {
-                val rays = 8
-                val r = canvasW * (0.28f + detail * 0.25f)
+                val rays = if (altMode) 8 else 6
+                val r = maxOf(canvasW, canvasH) * (0.28f + detail * 0.30f)
+                val coreR = (10f + softness * 16f).dp.toPx()
+                // Soft bloom halo behind diffraction spikes
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.65f * intensity),
+                            fxColor.copy(alpha = 0.35f * intensity),
+                            Color.Transparent
+                        ),
+                        center = Offset.Zero,
+                        radius = coreR * 2.4f
+                    ),
+                    radius = coreR * 2.4f,
+                    center = Offset.Zero
+                )
                 for (i in 0 until rays) {
-                    val a = (i / rays.toFloat()) * 2f * PI.toFloat() + timePhase * 0.5f
-                    drawLine(
-                        color = fxColor.copy(alpha = 0.30f * intensity),
-                        start = Offset.Zero,
-                        end = Offset(cos(a) * r, sin(a) * r),
-                        strokeWidth = 2.dp.toPx()
+                    val a = (i / rays.toFloat()) * 2f * PI.toFloat() + timePhase * 0.45f
+                    val halfW = (2.2f + softness * 3.5f).dp.toPx()
+                    val tipX = cos(a) * r
+                    val tipY = sin(a) * r
+                    val perpX = -sin(a) * halfW
+                    val perpY = cos(a) * halfW
+                    val spike = Path().apply {
+                        moveTo(tipX, tipY)
+                        lineTo(perpX, perpY)
+                        lineTo(-tipX, -tipY)
+                        lineTo(-perpX, -perpY)
+                        close()
+                    }
+                    drawPath(
+                        path = spike,
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.72f * intensity),
+                                (if (i % 2 == 0) fxColor else secondaryFxColor).copy(alpha = 0.36f * intensity),
+                                Color.Transparent
+                            ),
+                            center = Offset.Zero,
+                            radius = r
+                        )
                     )
                 }
             }
@@ -417,16 +471,31 @@ object EffectRenderer {
 
             EffectKernel.LIGHT_LEAK -> {
                 val pulse = 0.78f + 0.22f * sin(timePhase * 1.3f)
-                val center = Offset(-canvasW * 0.36f, -canvasH * 0.32f)
+                val centerA = Offset(-canvasW * 0.38f, -canvasH * 0.30f)
+                val radA = maxOf(canvasW, canvasH) * (0.62f + detail * 0.36f)
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFFFFD166).copy(alpha = 0.44f * intensity * pulse),
-                            fxColor.copy(alpha = 0.32f * intensity * pulse),
+                            Color(0xFFFFE599).copy(alpha = 0.42f * intensity * pulse),
+                            fxColor.copy(alpha = 0.34f * intensity * pulse),
+                            secondaryFxColor.copy(alpha = 0.16f * intensity * pulse),
                             Color.Transparent
                         ),
-                        center = center,
-                        radius = maxOf(canvasW, canvasH) * (0.55f + detail * 0.35f)
+                        center = centerA,
+                        radius = radA
+                    ),
+                    topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
+                    size = Size(canvasW, canvasH)
+                )
+                val centerB = Offset(canvasW * 0.42f, canvasH * 0.32f)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            secondaryFxColor.copy(alpha = 0.26f * intensity * pulse),
+                            Color.Transparent
+                        ),
+                        center = centerB,
+                        radius = radA * 0.72f
                     ),
                     topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
                     size = Size(canvasW, canvasH)
@@ -498,7 +567,7 @@ object EffectRenderer {
 
             EffectKernel.STROBE_FLASH -> {
                 val wave = ((sin(timePhase * 6f) + 1f) * 0.5f)
-                val flashAlpha = if (wave > (1f - detail * 0.5f)) intensity * 0.52f else 0f
+                val flashAlpha = if (wave > (1f - detail * 0.5f)) intensity * 0.26f else 0f
                 if (flashAlpha > 0.01f) {
                     drawRect(
                         color = fxColor.copy(alpha = flashAlpha),
@@ -509,14 +578,12 @@ object EffectRenderer {
             }
 
             EffectKernel.DUOTONE_GRADE -> {
+                // Graded directly via ColorMatrix in EffectCompositor; subtle contrast vignette edge
                 drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            fxColor.copy(alpha = 0.28f * intensity),
-                            Color(0xFF0F172A).copy(alpha = 0.18f * intensity)
-                        ),
-                        start = Offset(-canvasW / 2f, -canvasH / 2f),
-                        end = Offset(canvasW / 2f, canvasH / 2f)
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.Transparent, secondaryFxColor.copy(alpha = 0.14f * intensity)),
+                        center = Offset.Zero,
+                        radius = maxOf(canvasW, canvasH) * 0.74f
                     ),
                     topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
                     size = Size(canvasW, canvasH)
@@ -524,13 +591,7 @@ object EffectRenderer {
             }
 
             EffectKernel.SHARPEN_CLARITY -> {
-                drawRoundRect(
-                    color = fxColor.copy(alpha = 0.16f * intensity * detail),
-                    topLeft = Offset(-canvasW * 0.48f, -canvasH * 0.48f),
-                    size = Size(canvasW * 0.96f, canvasH * 0.96f),
-                    cornerRadius = CornerRadius(6.dp.toPx()),
-                    style = Stroke(width = 1.5.dp.toPx())
-                )
+                // Clarity & micro-contrast are applied directly to clip pixels via EffectCompositor ColorMatrix.
             }
 
             EffectKernel.RAINDROPS -> {
@@ -555,21 +616,35 @@ object EffectRenderer {
                 for (i in 0 until pieces) {
                     val cx = (((i * 61) % 100) / 100f - 0.5f) * canvasW + sin(timePhase * 2f + i) * 10.dp.toPx()
                     val cy = (((i * 29 + (timePhase * 45f).toInt()) % 100) / 100f - 0.5f) * canvasH
-                    drawRect(
-                        color = palette[i % palette.size].copy(alpha = 0.72f * intensity),
-                        topLeft = Offset(cx, cy),
-                        size = Size(6.dp.toPx(), 4.dp.toPx())
-                    )
+                    rotate(degrees = (timePhase * 90f + i * 37f) % 360f, pivot = Offset(cx, cy)) {
+                        drawRect(
+                            color = palette[i % palette.size].copy(alpha = 0.78f * intensity),
+                            topLeft = Offset(cx - 3.dp.toPx(), cy - 2.dp.toPx()),
+                            size = Size(6.dp.toPx(), 4.dp.toPx())
+                        )
+                    }
                 }
             }
 
             EffectKernel.SHADOW_DROP -> {
+                val depth = (6f + detail * 12f).dp.toPx()
+                for (step in 1..4) {
+                    val frac = step / 4f
+                    val spread = depth * frac * 0.45f
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = (0.34f / step) * intensity),
+                        topLeft = Offset(-canvasW * 0.47f + depth * 0.35f - spread, -canvasH * 0.47f + depth * 0.5f - spread),
+                        size = Size(canvasW * 0.94f + spread * 2f, canvasH * 0.94f + spread * 2f),
+                        cornerRadius = CornerRadius((10f + step * 3f).dp.toPx()),
+                        style = Stroke(width = (3f + step * 2.5f).dp.toPx())
+                    )
+                }
                 drawRoundRect(
-                    color = fxColor.copy(alpha = 0.40f * intensity),
-                    topLeft = Offset(-canvasW * 0.46f, -canvasH * 0.46f),
-                    size = Size(canvasW * 0.92f, canvasH * 0.92f),
-                    cornerRadius = CornerRadius(14.dp.toPx()),
-                    style = Stroke(width = (2f + detail * 2.5f).dp.toPx())
+                    color = fxColor.copy(alpha = 0.22f * intensity),
+                    topLeft = Offset(-canvasW * 0.48f, -canvasH * 0.48f),
+                    size = Size(canvasW * 0.96f, canvasH * 0.96f),
+                    cornerRadius = CornerRadius(12.dp.toPx()),
+                    style = Stroke(width = 1.2.dp.toPx())
                 )
             }
 
@@ -616,15 +691,16 @@ object EffectRenderer {
             }
 
             EffectKernel.THERMAL_HEAT -> {
+                // False-color thermal palette is applied via ColorMatrix in EffectCompositor; add subtle IR sensor edge falloff
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFFFFFF00).copy(alpha = 0.25f * intensity),
-                            fxColor.copy(alpha = 0.24f * intensity),
-                            Color(0xFF4C1D95).copy(alpha = 0.30f * intensity)
+                            Color.Transparent,
+                            fxColor.copy(alpha = 0.10f * intensity),
+                            Color(0xFF2E1065).copy(alpha = 0.24f * intensity)
                         ),
                         center = Offset.Zero,
-                        radius = maxOf(canvasW, canvasH) * 0.55f
+                        radius = maxOf(canvasW, canvasH) * 0.68f
                     ),
                     topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
                     size = Size(canvasW, canvasH)
@@ -632,16 +708,30 @@ object EffectRenderer {
             }
 
             EffectKernel.NIGHT_VISION -> {
+                // Green phosphor boost applied via ColorMatrix; add authentic binocular NVG scope vignette + micro scanlines
+                val spacing = 6.dp.toPx()
+                var ly = -canvasH / 2f
+                while (ly < canvasH / 2f) {
+                    drawLine(
+                        color = fxColor.copy(alpha = 0.08f * intensity),
+                        start = Offset(-canvasW / 2f, ly),
+                        end = Offset(canvasW / 2f, ly),
+                        strokeWidth = 1f
+                    )
+                    ly += spacing
+                }
                 drawRect(
-                    color = fxColor.copy(alpha = 0.26f * intensity),
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.75f * intensity)
+                        ),
+                        center = Offset.Zero,
+                        radius = minOf(canvasW, canvasH) * 0.56f
+                    ),
                     topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
                     size = Size(canvasW, canvasH)
-                )
-                drawCircle(
-                    color = Color.Black.copy(alpha = 0.45f * intensity),
-                    radius = minOf(canvasW, canvasH) * 0.46f,
-                    center = Offset.Zero,
-                    style = Stroke(width = 18.dp.toPx())
                 )
             }
 
@@ -744,35 +834,37 @@ object EffectRenderer {
             }
 
             EffectKernel.ZOOM_PULSE -> {
-                val pulseFrac = 0.28f + 0.14f * ((sin(timePhase * 3f) + 1f) * 0.5f)
-                drawCircle(
-                    color = fxColor.copy(alpha = 0.38f * intensity),
-                    radius = minOf(canvasW, canvasH) * pulseFrac,
-                    center = Offset.Zero,
-                    style = Stroke(width = (2f + detail * 3f).dp.toPx())
-                )
+                // Clip scale & beat-peak optical split are handled directly by EffectCompositor.
             }
 
             EffectKernel.SOLARIZE_INVERT -> {
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color(0xFF00E5FF).copy(alpha = 0.20f * intensity),
-                            fxColor.copy(alpha = 0.22f * intensity),
-                            Color(0xFFFDE047).copy(alpha = 0.20f * intensity)
-                        )
-                    ),
-                    topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
-                    size = Size(canvasW, canvasH)
-                )
+                // Curve inversion handled directly via EffectCompositor ColorMatrix; keep edge vignette minimal
+                if (altMode) {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.Transparent, fxColor.copy(alpha = 0.14f * intensity)),
+                            center = Offset.Zero,
+                            radius = maxOf(canvasW, canvasH) * 0.68f
+                        ),
+                        topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
+                        size = Size(canvasW, canvasH)
+                    )
+                }
             }
 
             EffectKernel.FROSTED_GLASS -> {
-                drawRoundRect(
-                    color = fxColor.copy(alpha = 0.24f * intensity),
-                    topLeft = Offset(-canvasW * 0.45f, -canvasH * 0.45f),
-                    size = Size(canvasW * 0.90f, canvasH * 0.90f),
-                    cornerRadius = CornerRadius(16.dp.toPx())
+                // Multi-tap frost blur runs on clip pixels; overlay soft ice crystal frost diffusion glaze
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            fxColor.copy(alpha = 0.10f * intensity),
+                            Color.White.copy(alpha = 0.18f * intensity)
+                        ),
+                        center = Offset.Zero,
+                        radius = maxOf(canvasW, canvasH) * 0.68f
+                    ),
+                    topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
+                    size = Size(canvasW, canvasH)
                 )
             }
 
@@ -1063,43 +1155,46 @@ object EffectRenderer {
             }
 
             EffectKernel.SPARKLE_GLITTER -> {
-                val count = (12 + (detail * 20).toInt()).coerceIn(10, 32)
-                val flareSize = (6f + softness * 14f).dp.toPx()
+                val count = (14 + (detail * 20).toInt()).coerceIn(12, 34)
+                val flareSize = (7f + softness * 14f).dp.toPx()
                 for (i in 0 until count) {
                     val normX = sin(i * 12.9898f) * 0.44f
                     val normY = cos(i * 78.233f) * 0.44f
                     val sx = normX * canvasW
                     val sy = normY * canvasH
                     val twinkle = kotlin.math.abs(sin(timePhase * 2.4f + i * 0.9f))
-                    val sLen = flareSize * (0.4f + 0.8f * twinkle)
+                    val sLen = flareSize * (0.35f + 0.85f * twinkle)
                     val tint = if (i % 3 == 0) secondaryFxColor else fxColor
-                    val alpha = (0.85f * twinkle * intensity).coerceIn(0f, 1f)
-                    if (altMode) {
-                        val diamond = Path().apply {
-                            moveTo(sx, sy - sLen)
-                            lineTo(sx + sLen * 0.35f, sy)
-                            lineTo(sx, sy + sLen)
-                            lineTo(sx - sLen * 0.35f, sy)
-                            close()
-                        }
-                        drawPath(path = diamond, color = tint.copy(alpha = alpha))
-                    } else {
-                        drawLine(
-                            color = tint.copy(alpha = alpha),
-                            start = Offset(sx - sLen, sy),
-                            end = Offset(sx + sLen, sy),
-                            strokeWidth = 1.5.dp.toPx()
-                        )
-                        drawLine(
-                            color = tint.copy(alpha = alpha),
-                            start = Offset(sx, sy - sLen),
-                            end = Offset(sx, sy + sLen),
-                            strokeWidth = 1.5.dp.toPx()
-                        )
-                    }
+                    val alpha = (0.90f * twinkle * intensity).coerceIn(0f, 1f)
+                    if (alpha < 0.04f) continue
+
+                    // Soft radial glint halo
                     drawCircle(
-                        color = Color.White.copy(alpha = alpha * 0.7f),
-                        radius = (1.8f + softness * 2.2f).dp.toPx(),
+                        brush = Brush.radialGradient(
+                            colors = listOf(tint.copy(alpha = alpha * 0.55f), Color.Transparent),
+                            center = Offset(sx, sy),
+                            radius = sLen * 0.9f
+                        ),
+                        radius = sLen * 0.9f,
+                        center = Offset(sx, sy)
+                    )
+                    // Tapered 4-point star
+                    val armW = sLen * (if (altMode) 0.24f else 0.14f)
+                    val star = Path().apply {
+                        moveTo(sx, sy - sLen)
+                        lineTo(sx + armW, sy - armW)
+                        lineTo(sx + sLen, sy)
+                        lineTo(sx + armW, sy + armW)
+                        lineTo(sx, sy + sLen)
+                        lineTo(sx - armW, sy + armW)
+                        lineTo(sx - sLen, sy)
+                        lineTo(sx - armW, sy - armW)
+                        close()
+                    }
+                    drawPath(path = star, color = tint.copy(alpha = alpha))
+                    drawCircle(
+                        color = Color.White.copy(alpha = alpha * 0.85f),
+                        radius = (1.6f + softness * 1.8f).dp.toPx() * twinkle,
                         center = Offset(sx, sy)
                     )
                 }

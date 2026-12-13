@@ -8,6 +8,7 @@ import com.example.engine.KeyframeEvaluator
 import com.example.model.AnimatableProperty
 import com.example.model.AspectRatio
 import com.example.model.ClipItem
+import com.example.model.ColorGradingSettings
 import com.example.model.EasingType
 import com.example.model.ExportResolution
 import com.example.model.Keyframe
@@ -838,7 +839,7 @@ class ProjectRepository(
         autoCreateIfTrackExists: Boolean = true,
         forceCreateKeyframe: Boolean = false
     ) {
-        val clamped = newValue.coerceIn(property.minVal, property.maxVal)
+        val clamped = property.sanitizeValue(newValue)
         updateClip(clipId, "Adjust ${property.displayName}", coalesceIntervalMs = 200L, deferPersistence = true) { clip ->
             val relTime = (playheadTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
             val track = clip.keyframeTracks[property]
@@ -909,16 +910,11 @@ class ProjectRepository(
     ) {
         updateClip(clipId, "Transform Clip", coalesceIntervalMs = 200L, deferPersistence = true) { clip ->
             val current = KeyframeEvaluator.evaluateClipTransform(clip, playheadTimeMs)
-            val newPosX = (current.positionX + panDeltaX)
-                .coerceIn(AnimatableProperty.POSITION_X.minVal, AnimatableProperty.POSITION_X.maxVal)
-            val newPosY = (current.positionY + panDeltaY)
-                .coerceIn(AnimatableProperty.POSITION_Y.minVal, AnimatableProperty.POSITION_Y.maxVal)
-            val newScaleX = (current.scaleX * zoomFactor)
-                .coerceIn(AnimatableProperty.SCALE.minVal, AnimatableProperty.SCALE.maxVal)
-            val newScaleY = (current.scaleY * zoomFactor)
-                .coerceIn(AnimatableProperty.SCALE_Y.minVal, AnimatableProperty.SCALE_Y.maxVal)
-            val newRot = (current.rotation + rotationDelta)
-                .coerceIn(AnimatableProperty.ROTATION.minVal, AnimatableProperty.ROTATION.maxVal)
+            val newPosX = AnimatableProperty.POSITION_X.sanitizeValue(current.positionX + panDeltaX)
+            val newPosY = AnimatableProperty.POSITION_Y.sanitizeValue(current.positionY + panDeltaY)
+            val newScaleX = AnimatableProperty.SCALE.sanitizeValue(current.scaleX * zoomFactor)
+            val newScaleY = AnimatableProperty.SCALE_Y.sanitizeValue(current.scaleY * zoomFactor)
+            val newRot = AnimatableProperty.ROTATION.sanitizeValue(current.rotation + rotationDelta)
 
             val relTime = (playheadTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
             val updatedMap = clip.keyframeTracks.toMutableMap()
@@ -997,12 +993,12 @@ class ProjectRepository(
                 val bez = EasingType.CubicBezier(0.42f, 0.0f, 0.58f, 1.0f)
                 val newX = Keyframe(
                     timeMs = relTime,
-                    value = currentX.coerceIn(AnimatableProperty.POSITION_X.minVal, AnimatableProperty.POSITION_X.maxVal),
+                    value = AnimatableProperty.POSITION_X.sanitizeValue(currentX),
                     easing = bez
                 )
                 val newY = Keyframe(
                     timeMs = relTime,
-                    value = currentY.coerceIn(AnimatableProperty.POSITION_Y.minVal, AnimatableProperty.POSITION_Y.maxVal),
+                    value = AnimatableProperty.POSITION_Y.sanitizeValue(currentY),
                     easing = bez
                 )
                 updatedMap[AnimatableProperty.POSITION_X] = xTrack.copy(keyframes = (xTrack.keyframes + newX).sortedBy { it.timeMs })
@@ -1038,9 +1034,9 @@ class ProjectRepository(
     }
 
     fun setMoveValues(clipId: String, playheadTimeMs: Long, posX: Float, posY: Float, posZ: Float? = null) {
-        val clampedX = posX.coerceIn(AnimatableProperty.POSITION_X.minVal, AnimatableProperty.POSITION_X.maxVal)
-        val clampedY = posY.coerceIn(AnimatableProperty.POSITION_Y.minVal, AnimatableProperty.POSITION_Y.maxVal)
-        val clampedZ = posZ?.coerceIn(AnimatableProperty.POSITION_Z.minVal, AnimatableProperty.POSITION_Z.maxVal)
+        val clampedX = AnimatableProperty.POSITION_X.sanitizeValue(posX)
+        val clampedY = AnimatableProperty.POSITION_Y.sanitizeValue(posY)
+        val clampedZ = posZ?.let { AnimatableProperty.POSITION_Z.sanitizeValue(it) }
         updateClip(clipId, "Adjust Move", coalesceIntervalMs = 200L, deferPersistence = true) { clip ->
             val relTime = (playheadTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
             val xTrack = clip.keyframeTracks[AnimatableProperty.POSITION_X]
@@ -1093,8 +1089,8 @@ class ProjectRepository(
     }
 
     fun setScaleValues(clipId: String, playheadTimeMs: Long, scaleX: Float, scaleY: Float) {
-        val clampedX = scaleX.coerceIn(AnimatableProperty.SCALE.minVal, AnimatableProperty.SCALE.maxVal)
-        val clampedY = scaleY.coerceIn(AnimatableProperty.SCALE_Y.minVal, AnimatableProperty.SCALE_Y.maxVal)
+        val clampedX = AnimatableProperty.SCALE.sanitizeValue(scaleX)
+        val clampedY = AnimatableProperty.SCALE_Y.sanitizeValue(scaleY)
         updateClip(clipId, "Adjust Scale", coalesceIntervalMs = 200L, deferPersistence = true) { clip ->
             val relTime = (playheadTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
             val sxTrack = clip.keyframeTracks[AnimatableProperty.SCALE]
@@ -1128,8 +1124,8 @@ class ProjectRepository(
     }
 
     fun setSkewValues(clipId: String, playheadTimeMs: Long, skewX: Float, skewY: Float) {
-        val clampedX = skewX.coerceIn(AnimatableProperty.SKEW_X.minVal, AnimatableProperty.SKEW_X.maxVal)
-        val clampedY = skewY.coerceIn(AnimatableProperty.SKEW_Y.minVal, AnimatableProperty.SKEW_Y.maxVal)
+        val clampedX = AnimatableProperty.SKEW_X.sanitizeValue(skewX)
+        val clampedY = AnimatableProperty.SKEW_Y.sanitizeValue(skewY)
         updateClip(clipId, "Adjust Skew", coalesceIntervalMs = 200L, deferPersistence = true) { clip ->
             val relTime = (playheadTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
             val sxTrack = clip.keyframeTracks[AnimatableProperty.SKEW_X]
@@ -1176,11 +1172,9 @@ class ProjectRepository(
     ) {
         updateClip(clipId, "Adjust Move", coalesceIntervalMs = 200L, deferPersistence = true) { clip ->
             val cur = KeyframeEvaluator.evaluateClipTransform(clip, playheadTimeMs)
-            val nextX = (cur.positionX + deltaX).coerceIn(AnimatableProperty.POSITION_X.minVal, AnimatableProperty.POSITION_X.maxVal)
-            val nextY = (cur.positionY + deltaY).coerceIn(AnimatableProperty.POSITION_Y.minVal, AnimatableProperty.POSITION_Y.maxVal)
-            val nextZ = deltaZ?.let {
-                (cur.positionZ + it).coerceIn(AnimatableProperty.POSITION_Z.minVal, AnimatableProperty.POSITION_Z.maxVal)
-            }
+            val nextX = AnimatableProperty.POSITION_X.sanitizeValue(cur.positionX + deltaX)
+            val nextY = AnimatableProperty.POSITION_Y.sanitizeValue(cur.positionY + deltaY)
+            val nextZ = deltaZ?.let { AnimatableProperty.POSITION_Z.sanitizeValue(cur.positionZ + it) }
             val relTime = (playheadTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
             val xTrack = clip.keyframeTracks[AnimatableProperty.POSITION_X]
             val yTrack = clip.keyframeTracks[AnimatableProperty.POSITION_Y]
@@ -1222,10 +1216,7 @@ class ProjectRepository(
     fun adjustRotationDelta(clipId: String, playheadTimeMs: Long, deltaDegrees: Float) {
         updateClip(clipId, "Adjust Rotation", coalesceIntervalMs = 200L, deferPersistence = true) { clip ->
             val cur = KeyframeEvaluator.evaluateClipTransform(clip, playheadTimeMs)
-            var nextRot = cur.rotation + deltaDegrees
-            while (nextRot > 360f) nextRot -= 360f
-            while (nextRot < -360f) nextRot += 360f
-            val clampedRot = nextRot.coerceIn(AnimatableProperty.ROTATION.minVal, AnimatableProperty.ROTATION.maxVal)
+            val clampedRot = AnimatableProperty.ROTATION.sanitizeValue(cur.rotation + deltaDegrees)
 
             val relTime = (playheadTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
             val track = clip.keyframeTracks[AnimatableProperty.ROTATION]
@@ -1258,11 +1249,11 @@ class ProjectRepository(
     ) {
         updateClip(clipId, "Adjust Scale", coalesceIntervalMs = 200L, deferPersistence = true) { clip ->
             val cur = KeyframeEvaluator.evaluateClipTransform(clip, playheadTimeMs)
-            val nextX = (cur.scaleX * factorX).coerceIn(AnimatableProperty.SCALE.minVal, AnimatableProperty.SCALE.maxVal)
+            val nextX = AnimatableProperty.SCALE.sanitizeValue(cur.scaleX * factorX)
             val nextY = if (linked) {
                 nextX
             } else {
-                (cur.scaleY * factorY).coerceIn(AnimatableProperty.SCALE_Y.minVal, AnimatableProperty.SCALE_Y.maxVal)
+                AnimatableProperty.SCALE_Y.sanitizeValue(cur.scaleY * factorY)
             }
 
             val relTime = (playheadTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
@@ -1299,8 +1290,8 @@ class ProjectRepository(
     fun adjustSkewDelta(clipId: String, playheadTimeMs: Long, deltaSkewX: Float, deltaSkewY: Float) {
         updateClip(clipId, "Adjust Skew", coalesceIntervalMs = 200L, deferPersistence = true) { clip ->
             val cur = KeyframeEvaluator.evaluateClipTransform(clip, playheadTimeMs)
-            val nextX = (cur.skewX + deltaSkewX).coerceIn(AnimatableProperty.SKEW_X.minVal, AnimatableProperty.SKEW_X.maxVal)
-            val nextY = (cur.skewY + deltaSkewY).coerceIn(AnimatableProperty.SKEW_Y.minVal, AnimatableProperty.SKEW_Y.maxVal)
+            val nextX = AnimatableProperty.SKEW_X.sanitizeValue(cur.skewX + deltaSkewX)
+            val nextY = AnimatableProperty.SKEW_Y.sanitizeValue(cur.skewY + deltaSkewY)
 
             val relTime = (playheadTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
             val sxTrack = clip.keyframeTracks[AnimatableProperty.SKEW_X]
@@ -1361,12 +1352,12 @@ class ProjectRepository(
                 val bez = EasingType.CubicBezier(0.42f, 0.0f, 0.58f, 1.0f)
                 val newX = Keyframe(
                     timeMs = relTime,
-                    value = skewX.coerceIn(AnimatableProperty.SKEW_X.minVal, AnimatableProperty.SKEW_X.maxVal),
+                    value = AnimatableProperty.SKEW_X.sanitizeValue(skewX),
                     easing = bez
                 )
                 val newY = Keyframe(
                     timeMs = relTime,
-                    value = skewY.coerceIn(AnimatableProperty.SKEW_Y.minVal, AnimatableProperty.SKEW_Y.maxVal),
+                    value = AnimatableProperty.SKEW_Y.sanitizeValue(skewY),
                     easing = bez
                 )
                 updatedMap[AnimatableProperty.SKEW_X] = xTrack.copy(keyframes = (xTrack.keyframes + newX).sortedBy { it.timeMs })
@@ -1414,12 +1405,12 @@ class ProjectRepository(
                 val bez = EasingType.CubicBezier(0.42f, 0.0f, 0.58f, 1.0f)
                 val newX = Keyframe(
                     timeMs = relTime,
-                    value = curPivotX.coerceIn(AnimatableProperty.PIVOT_X.minVal, AnimatableProperty.PIVOT_X.maxVal),
+                    value = AnimatableProperty.PIVOT_X.sanitizeValue(curPivotX),
                     easing = bez
                 )
                 val newY = Keyframe(
                     timeMs = relTime,
-                    value = curPivotY.coerceIn(AnimatableProperty.PIVOT_Y.minVal, AnimatableProperty.PIVOT_Y.maxVal),
+                    value = AnimatableProperty.PIVOT_Y.sanitizeValue(curPivotY),
                     easing = bez
                 )
                 updatedMap[AnimatableProperty.PIVOT_X] = pxTrack.copy(keyframes = (pxTrack.keyframes + newX).sortedBy { it.timeMs })
@@ -1455,8 +1446,8 @@ class ProjectRepository(
     }
 
     fun setPivotValues(clipId: String, playheadTimeMs: Long, pivotX: Float, pivotY: Float) {
-        val clampedX = pivotX.coerceIn(AnimatableProperty.PIVOT_X.minVal, AnimatableProperty.PIVOT_X.maxVal)
-        val clampedY = pivotY.coerceIn(AnimatableProperty.PIVOT_Y.minVal, AnimatableProperty.PIVOT_Y.maxVal)
+        val clampedX = AnimatableProperty.PIVOT_X.sanitizeValue(pivotX)
+        val clampedY = AnimatableProperty.PIVOT_Y.sanitizeValue(pivotY)
         updateClip(clipId, "Adjust Pivot", coalesceIntervalMs = 200L) { clip ->
             val relTime = (playheadTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
             val pxTrack = clip.keyframeTracks[AnimatableProperty.PIVOT_X]
@@ -2362,5 +2353,137 @@ class ProjectRepository(
         mutable.add(idx + 1, track)
         updateCurrentProject(cur.copy(tracks = mutable), "Move Layer '${track.name}' Down")
         return true
+    }
+
+    fun renameTrack(trackId: String, newName: String): Boolean {
+        val cleaned = newName.trim().take(48)
+        if (cleaned.isEmpty()) return false
+        val cur = _currentProject.value
+        val target = cur.tracks.find { it.id == trackId } ?: return false
+        if (target.name == cleaned) return false
+        val updatedTracks = cur.tracks.map { track ->
+            if (track.id == trackId) track.copy(name = cleaned) else track
+        }
+        updateCurrentProject(cur.copy(tracks = updatedTracks), "Rename Layer '$cleaned'")
+        return true
+    }
+
+    fun deleteTrack(trackId: String): Boolean {
+        val cur = _currentProject.value
+        if (cur.tracks.size <= 1) return false
+        val target = cur.tracks.find { it.id == trackId } ?: return false
+        val updatedTracks = cur.tracks.filterNot { it.id == trackId }
+        val maxEnd = updatedTracks.flatMap { it.clips }.maxOfOrNull { it.endTimeMs } ?: cur.durationMs
+        updateCurrentProject(
+            cur.copy(tracks = updatedTracks, durationMs = maxOf(5000L, maxEnd)),
+            "Delete Layer '${target.name}'"
+        )
+        return true
+    }
+
+    fun moveEffectWindow(
+        clipId: String,
+        effectId: String,
+        startOffsetMs: Long,
+        durationMs: Long?
+    ) {
+        val cur = _currentProject.value
+        val clip = cur.findClip(clipId) ?: return
+        val maxDur = clip.durationMs.coerceAtLeast(300L)
+        val clampedStart = startOffsetMs.coerceIn(0L, (maxDur - 200L).coerceAtLeast(0L))
+        val clampedDuration = durationMs?.coerceIn(200L, (maxDur - clampedStart).coerceAtLeast(200L))
+        updateClip(clipId, "Move Effect Window", coalesceIntervalMs = 150L) { c ->
+            c.copy(
+                effects = c.effects.map { fx ->
+                    if (fx.id == effectId) fx.copy(startOffsetMs = clampedStart, durationMs = clampedDuration)
+                    else fx
+                }
+            )
+        }
+    }
+
+    fun reorderEffect(clipId: String, effectId: String, moveUp: Boolean): Boolean {
+        val cur = _currentProject.value
+        val clip = cur.findClip(clipId) ?: return false
+        val idx = clip.effects.indexOfFirst { it.id == effectId }
+        if (idx < 0) return false
+        val targetIdx = if (moveUp) idx - 1 else idx + 1
+        if (targetIdx !in clip.effects.indices) return false
+        val reordered = clip.effects.toMutableList()
+        val item = reordered.removeAt(idx)
+        reordered.add(targetIdx, item)
+        updateClip(clipId, "Reorder Effect '${item.effectiveName}'") { c ->
+            c.copy(effects = reordered)
+        }
+        return true
+    }
+
+    fun moveClipTiming(clipId: String, newStartTimeMs: Long, newDurationMs: Long) {
+        val cur = _currentProject.value
+        val clampedStart = newStartTimeMs.coerceAtLeast(0L)
+        val clampedDur = newDurationMs.coerceIn(300L, 600_000L)
+        val updatedTracks = cur.tracks.map { track ->
+            track.copy(
+                clips = track.clips.map { clip ->
+                    if (clip.id == clipId) clip.copy(startTimeMs = clampedStart, durationMs = clampedDur) else clip
+                }
+            )
+        }
+        val maxEnd = updatedTracks.flatMap { it.clips }.maxOfOrNull { it.endTimeMs } ?: cur.durationMs
+        updateCurrentProject(
+            cur.copy(tracks = updatedTracks, durationMs = maxOf(cur.durationMs, maxEnd)),
+            "Move Clip Timing",
+            coalesceIntervalMs = 200L
+        )
+    }
+
+    fun applyColorFilterSettings(
+        clipId: String?,
+        settings: ColorGradingSettings,
+        presetLabel: String
+    ) {
+        if (clipId != null) {
+            updateClip(clipId, "Filter: $presetLabel", coalesceIntervalMs = 150L) { clip ->
+                clip.copy(colorGrading = settings)
+            }
+        } else {
+            val cur = _currentProject.value
+            updateCurrentProject(
+                cur.copy(masterColorGrading = settings),
+                "Master Filter: $presetLabel",
+                coalesceIntervalMs = 150L
+            )
+        }
+    }
+
+    fun toggleTrackVisibility(trackId: String): Boolean {
+        val cur = _currentProject.value
+        val target = cur.tracks.find { it.id == trackId } ?: return false
+        val nextVisible = !target.isVisible
+        val updatedTracks = cur.tracks.map { track ->
+            if (track.id == trackId) track.copy(isVisible = nextVisible) else track
+        }
+        updateCurrentProject(
+            cur.copy(tracks = updatedTracks),
+            if (nextVisible) "Show Layer '${target.name}'" else "Hide Layer '${target.name}'"
+        )
+        return nextVisible
+    }
+
+    fun toggleClipFlip(clipId: String, horizontal: Boolean): Boolean? {
+        var resultFlip: Boolean? = null
+        updateClip(clipId, if (horizontal) "Flip Horizontal" else "Flip Vertical") { clip ->
+            val nextTransform = if (horizontal) {
+                val flipped = !clip.baseTransform.flipX
+                resultFlip = flipped
+                clip.baseTransform.copy(flipX = flipped)
+            } else {
+                val flipped = !clip.baseTransform.flipY
+                resultFlip = flipped
+                clip.baseTransform.copy(flipY = flipped)
+            }
+            clip.copy(baseTransform = nextTransform)
+        }
+        return resultFlip
     }
 }

@@ -144,6 +144,8 @@ data class VideoEffect(
     val isEnabled: Boolean = true,
     val intensity: Float = 0.5f,
     val speed: Float = 1.0f,
+    val startOffsetMs: Long = 0L,
+    val durationMs: Long? = null,
     val presetId: String? = null,
     val customName: String? = null,
     val category: String? = null,
@@ -158,7 +160,9 @@ data class VideoEffect(
     val secondaryColorHex: Long = 0xFFFFFFFFL,
     val supportsSecondaryColor: Boolean = false,
     val variantEnabled: Boolean = false,
-    val variantLabel: String = "Alt Mode"
+    val variantLabel: String = "Alt Mode",
+    val motionCurve: String = "Ease In-Out",
+    val playbackMode: String = "Loop"
 ) {
     val effectiveName: String
         get() = customName ?: type.displayName
@@ -168,4 +172,29 @@ data class VideoEffect(
 
     val effectiveKernel: EffectKernel
         get() = kernel ?: type.toKernel()
+
+    fun isActiveAt(clipLocalMs: Long): Boolean {
+        if (!isEnabled) return false
+        if (clipLocalMs < startOffsetMs) return false
+        val span = durationMs ?: return true
+        return clipLocalMs <= startOffsetMs + span.coerceAtLeast(0L)
+    }
+
+    fun applyCurve(rawProgress: Float): Float {
+        val t = rawProgress.coerceIn(0f, 1f)
+        return when (motionCurve) {
+            "Linear" -> t
+            "Ease In" -> t * t * t
+            "Ease Out" -> {
+                val inv = 1f - t
+                1f - inv * inv * inv
+            }
+            else -> if (t < 0.5f) {
+                4f * t * t * t
+            } else {
+                val f = -2f * t + 2f
+                1f - (f * f * f) / 2f
+            }
+        }
+    }
 }

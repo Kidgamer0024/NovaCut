@@ -19,7 +19,19 @@ enum class AnimatableProperty(val displayName: String, val unit: String, val def
     ROTATION_Z_3D("3D Roll Z", "°", 0f, -360f, 360f),
     DEPTH_Z_3D("3D Depth Z", "z", 0f, -2.5f, 2.5f),
     EXTRUSION_3D("3D Extrude", "d", 0.40f, 0.05f, 1.5f),
-    FOV_3D("Camera FOV", "°", 45f, 20f, 110f)
+    FOV_3D("Camera FOV", "°", 45f, 20f, 110f);
+
+    fun sanitizeValue(raw: Float): Float {
+        if (!raw.isFinite()) return defaultValue
+        return when (this) {
+            OPACITY -> raw.coerceIn(0f, 1f)
+            SCALE, SCALE_Y -> raw.coerceAtLeast(0.001f)
+            SKEW_X, SKEW_Y -> raw.coerceIn(-89f, 89f)
+            EXTRUSION_3D -> raw.coerceAtLeast(0.01f)
+            FOV_3D -> raw.coerceIn(5f, 175f)
+            else -> raw
+        }
+    }
 }
 
 data class CurveBreakpoint(

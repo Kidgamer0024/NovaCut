@@ -119,7 +119,7 @@ fun MoveTransformPanel(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(palette.darkBg)
+                .background(Color.Transparent)
                 .padding(20.dp)
                 .testTag("move_transform_empty_state"),
             contentAlignment = Alignment.Center
@@ -179,20 +179,9 @@ fun MoveTransformPanel(
             adjust(dx, dy, dz)
         } else {
             val cur = workingTransform.value
-            val nextX = (cur.positionX + dx).coerceIn(
-                AnimatableProperty.POSITION_X.minVal,
-                AnimatableProperty.POSITION_X.maxVal
-            )
-            val nextY = (cur.positionY + dy).coerceIn(
-                AnimatableProperty.POSITION_Y.minVal,
-                AnimatableProperty.POSITION_Y.maxVal
-            )
-            val nextZ = dz?.let {
-                (cur.positionZ + it).coerceIn(
-                    AnimatableProperty.POSITION_Z.minVal,
-                    AnimatableProperty.POSITION_Z.maxVal
-                )
-            }
+            val nextX = AnimatableProperty.POSITION_X.sanitizeValue(cur.positionX + dx)
+            val nextY = AnimatableProperty.POSITION_Y.sanitizeValue(cur.positionY + dy)
+            val nextZ = dz?.let { AnimatableProperty.POSITION_Z.sanitizeValue(cur.positionZ + it) }
             workingTransform.value = cur.copy(
                 positionX = nextX,
                 positionY = nextY,
@@ -208,9 +197,7 @@ fun MoveTransformPanel(
             adjust(deltaDeg)
         } else {
             val cur = workingTransform.value
-            var nextRot = cur.rotation + deltaDeg
-            while (nextRot > 360f) nextRot -= 360f
-            while (nextRot < -360f) nextRot += 360f
+            val nextRot = AnimatableProperty.ROTATION.sanitizeValue(cur.rotation + deltaDeg)
             workingTransform.value = cur.copy(rotation = nextRot)
             latestOnSetRotationValue(nextRot)
         }
@@ -222,17 +209,11 @@ fun MoveTransformPanel(
             adjust(factorX, factorY, linked)
         } else {
             val cur = workingTransform.value
-            val nextSx = (cur.scaleX * factorX).coerceIn(
-                AnimatableProperty.SCALE.minVal,
-                AnimatableProperty.SCALE.maxVal
-            )
+            val nextSx = AnimatableProperty.SCALE.sanitizeValue(cur.scaleX * factorX)
             val nextSy = if (linked) {
                 nextSx
             } else {
-                (cur.scaleY * factorY).coerceIn(
-                    AnimatableProperty.SCALE_Y.minVal,
-                    AnimatableProperty.SCALE_Y.maxVal
-                )
+                AnimatableProperty.SCALE_Y.sanitizeValue(cur.scaleY * factorY)
             }
             workingTransform.value = cur.copy(scaleX = nextSx, scaleY = nextSy)
             latestOnSetScaleValues(nextSx, nextSy)
@@ -245,14 +226,8 @@ fun MoveTransformPanel(
             adjust(dSkewX, dSkewY)
         } else {
             val cur = workingTransform.value
-            val nextSkewX = (cur.skewX + dSkewX).coerceIn(
-                AnimatableProperty.SKEW_X.minVal,
-                AnimatableProperty.SKEW_X.maxVal
-            )
-            val nextSkewY = (cur.skewY + dSkewY).coerceIn(
-                AnimatableProperty.SKEW_Y.minVal,
-                AnimatableProperty.SKEW_Y.maxVal
-            )
+            val nextSkewX = AnimatableProperty.SKEW_X.sanitizeValue(cur.skewX + dSkewX)
+            val nextSkewY = AnimatableProperty.SKEW_Y.sanitizeValue(cur.skewY + dSkewY)
             workingTransform.value = cur.copy(skewX = nextSkewX, skewY = nextSkewY)
             latestOnSetSkewValues(nextSkewX, nextSkewY)
         }
@@ -280,7 +255,7 @@ fun MoveTransformPanel(
     Row(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.darkBg)
+            .background(Color.Transparent)
             .testTag("move_transform_panel")
     ) {
         // Left Area: Bracketed Touch Slide Pad + Readouts + Bottom Actions

@@ -98,6 +98,7 @@ fun Add3DModelDialog(
     var extrusionDepth by remember { mutableFloatStateOf(0.42f) }
     var textureMix by remember { mutableFloatStateOf(0.85f) }
     var materialColorHex by remember { mutableLongStateOf(0xFF00E5FF) }
+    var edgeColorHex by remember { mutableLongStateOf(0L) }
 
     var importedUri by remember { mutableStateOf<String?>(null) }
     var importedFileName by remember { mutableStateOf<String?>(null) }
@@ -166,6 +167,7 @@ fun Add3DModelDialog(
         extrusionDepth,
         textureMix,
         materialColorHex,
+        edgeColorHex,
         importedUri,
         importedFileName,
         imagePlaneUri
@@ -183,6 +185,7 @@ fun Add3DModelDialog(
             rotationY = -32f,
             extrusionDepth = extrusionDepth,
             materialColorHex = materialColorHex,
+            edgeColorHex = edgeColorHex,
             renderMode = RenderMode3D.SHADED
         )
     }
@@ -190,8 +193,6 @@ fun Add3DModelDialog(
     val previewMesh = remember(previewConfig) {
         Mesh3DParser.getOrBuildMesh(context, previewConfig, extrusionDepth)
     }
-
-    val swatches = listOf(0xFF00E5FF, 0xFF10E878, 0xFFD580FF, 0xFFFFB020, 0xFFFF4D6D, 0xFFF1F5F9)
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -502,25 +503,14 @@ fun Add3DModelDialog(
                     Text(String.format(java.util.Locale.US, "%.2f", extrusionDepth), color = palette.accentPrimary, fontSize = 11.sp)
                 }
 
-                // Material Color Swatches
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Material", color = palette.textSecondary, fontSize = 11.sp)
-                    swatches.forEach { hex ->
-                        val selected = hex == materialColorHex
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(Color(hex))
-                                .border(2.dp, if (selected) palette.accentPrimary else palette.border, CircleShape)
-                                .clickable { materialColorHex = hex }
-                        )
-                    }
-                }
+                // Material & Edge Color Picker (Swatches + Custom HSV Mixer)
+                Color3DPickerSection(
+                    materialColorHex = materialColorHex,
+                    onMaterialColorChange = { materialColorHex = it },
+                    edgeColorHex = edgeColorHex,
+                    onEdgeColorChange = { edgeColorHex = it },
+                    testTagPrefix = "add3d_color"
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 

@@ -211,7 +211,7 @@ fun KeyframeGraphEditor(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .background(palette.darkBg)
+            .background(Color.Transparent)
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("keyframe_graph_editor")
     ) {
@@ -577,6 +577,10 @@ fun KeyframeGraphEditor(
 
         // 4. Live Value Adjustment Slider(s)
         if (isMoveMode) {
+            val xRangeMin = minOf(AnimatableProperty.POSITION_X.minVal, currentValue)
+            val xRangeMax = maxOf(AnimatableProperty.POSITION_X.maxVal, currentValue)
+            val yRangeMin = minOf(AnimatableProperty.POSITION_Y.minVal, currentPosY)
+            val yRangeMax = maxOf(AnimatableProperty.POSITION_Y.maxVal, currentPosY)
             Row(
                 modifier = Modifier.fillMaxWidth().height(30.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -584,9 +588,9 @@ fun KeyframeGraphEditor(
             ) {
                 Text("X", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Slider(
-                    value = currentValue.coerceIn(AnimatableProperty.POSITION_X.minVal, AnimatableProperty.POSITION_X.maxVal),
+                    value = currentValue.coerceIn(xRangeMin, xRangeMax),
                     onValueChange = { newX -> onUpdateMoveValues(newX, currentPosY) },
-                    valueRange = AnimatableProperty.POSITION_X.minVal..AnimatableProperty.POSITION_X.maxVal,
+                    valueRange = xRangeMin..xRangeMax,
                     colors = SliderDefaults.colors(
                         thumbColor = palette.accentPrimary,
                         activeTrackColor = palette.accentPrimary,
@@ -604,9 +608,9 @@ fun KeyframeGraphEditor(
             ) {
                 Text("Y", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Slider(
-                    value = currentPosY.coerceIn(AnimatableProperty.POSITION_Y.minVal, AnimatableProperty.POSITION_Y.maxVal),
+                    value = currentPosY.coerceIn(yRangeMin, yRangeMax),
                     onValueChange = { newY -> onUpdateMoveValues(currentValue, newY) },
-                    valueRange = AnimatableProperty.POSITION_Y.minVal..AnimatableProperty.POSITION_Y.maxVal,
+                    valueRange = yRangeMin..yRangeMax,
                     colors = SliderDefaults.colors(
                         thumbColor = palette.accentSecondary,
                         activeTrackColor = palette.accentSecondary,
@@ -618,6 +622,10 @@ fun KeyframeGraphEditor(
                 )
             }
         } else if (isPivotMode) {
+            val pxRangeMin = minOf(AnimatableProperty.PIVOT_X.minVal, currentValue)
+            val pxRangeMax = maxOf(AnimatableProperty.PIVOT_X.maxVal, currentValue)
+            val pyRangeMin = minOf(AnimatableProperty.PIVOT_Y.minVal, currentPosY)
+            val pyRangeMax = maxOf(AnimatableProperty.PIVOT_Y.maxVal, currentPosY)
             Row(
                 modifier = Modifier.fillMaxWidth().height(30.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -625,9 +633,9 @@ fun KeyframeGraphEditor(
             ) {
                 Text("Pivot X", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Slider(
-                    value = currentValue.coerceIn(AnimatableProperty.PIVOT_X.minVal, AnimatableProperty.PIVOT_X.maxVal),
+                    value = currentValue.coerceIn(pxRangeMin, pxRangeMax),
                     onValueChange = { newX -> onUpdatePivotValues(newX, currentPosY) },
-                    valueRange = AnimatableProperty.PIVOT_X.minVal..AnimatableProperty.PIVOT_X.maxVal,
+                    valueRange = pxRangeMin..pxRangeMax,
                     colors = SliderDefaults.colors(
                         thumbColor = palette.accentPrimary,
                         activeTrackColor = palette.accentPrimary,
@@ -645,9 +653,9 @@ fun KeyframeGraphEditor(
             ) {
                 Text("Pivot Y", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Slider(
-                    value = currentPosY.coerceIn(AnimatableProperty.PIVOT_Y.minVal, AnimatableProperty.PIVOT_Y.maxVal),
+                    value = currentPosY.coerceIn(pyRangeMin, pyRangeMax),
                     onValueChange = { newY -> onUpdatePivotValues(currentValue, newY) },
-                    valueRange = AnimatableProperty.PIVOT_Y.minVal..AnimatableProperty.PIVOT_Y.maxVal,
+                    valueRange = pyRangeMin..pyRangeMax,
                     colors = SliderDefaults.colors(
                         thumbColor = palette.accentSecondary,
                         activeTrackColor = palette.accentSecondary,
@@ -659,10 +667,12 @@ fun KeyframeGraphEditor(
                 )
             }
         } else {
+            val propRangeMin = minOf(effectiveProperty.minVal, currentValue)
+            val propRangeMax = maxOf(effectiveProperty.maxVal, currentValue)
             Slider(
-                value = currentValue.coerceIn(effectiveProperty.minVal, effectiveProperty.maxVal),
+                value = currentValue.coerceIn(propRangeMin, propRangeMax),
                 onValueChange = { newVal -> onUpdateValue(effectiveProperty, newVal) },
-                valueRange = effectiveProperty.minVal..effectiveProperty.maxVal,
+                valueRange = propRangeMin..propRangeMax,
                 colors = SliderDefaults.colors(
                     thumbColor = palette.accentPrimary,
                     activeTrackColor = palette.accentPrimary,

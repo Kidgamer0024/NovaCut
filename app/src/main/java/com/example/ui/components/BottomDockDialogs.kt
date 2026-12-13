@@ -46,11 +46,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.model.AspectRatio
 import com.example.model.ClipItem
 import com.example.model.ClipType
 import com.example.model.ExportResolution
 import com.example.ui.theme.studioPalette
+import com.example.ui.theme.studioUiConfig
 import java.util.Locale
 import java.util.UUID
 
@@ -636,6 +644,209 @@ fun UpscaleResolutionDialog(
                     Icon(Icons.Default.Hd, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Upscale to ${selectedRes.label}", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AiColorizeDialog(
+    selectedClipTitle: String?,
+    isProcessing: Boolean,
+    statusMessage: String?,
+    successFeedback: String?,
+    onApplyColorGrade: (moodPrompt: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = studioPalette()
+    val uiConfig = studioUiConfig()
+    val strokeWidth = uiConfig.uiStyle.borderWidthDp.dp
+
+    val moodPresets = listOf(
+        "Cinematic Teal & Amber",
+        "Golden Hour Warmth",
+        "High-Contrast Noir",
+        "Pastel Film",
+        "Vivid Neon Night",
+        "90s Analog VHS"
+    )
+    var selectedMood by remember { mutableStateOf(moodPresets.first()) }
+    var customPrompt by remember { mutableStateOf("") }
+
+    Dialog(onDismissRequest = { if (!isProcessing) onDismiss() }) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 520.dp)
+                .clip(uiConfig.cardShape)
+                .testTag("ai_colorize_dialog"),
+            color = palette.surface.copy(alpha = 1f),
+            shape = uiConfig.cardShape,
+            border = BorderStroke(strokeWidth, palette.border)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ColorLens,
+                            contentDescription = null,
+                            tint = palette.accentPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "AI Colorize",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = selectedClipTitle?.let { "Target: $it" } ?: "Target: Master Timeline",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDismiss, enabled = !isProcessing, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "LOOK PRESETS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.accentPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    moodPresets.forEach { preset ->
+                        val isSel = selectedMood == preset && customPrompt.isBlank()
+                        Surface(
+                            shape = uiConfig.chipShape,
+                            color = if (isSel) palette.accentContainer else palette.surfaceVariant,
+                            border = BorderStroke(strokeWidth, if (isSel) palette.accentPrimary else palette.border),
+                            modifier = Modifier
+                                .clip(uiConfig.chipShape)
+                                .clickable(enabled = !isProcessing) {
+                                    selectedMood = preset
+                                    customPrompt = ""
+                                }
+                        ) {
+                            Text(
+                                text = preset,
+                                color = if (isSel) palette.onAccentContainer else palette.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "CUSTOM LOOK PROMPT (OPTIONAL)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.accentPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                OutlinedTextField(
+                    value = customPrompt,
+                    onValueChange = { customPrompt = it },
+                    enabled = !isProcessing,
+                    placeholder = { Text("Describe the color mood you want", fontSize = 12.sp) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai_colorize_prompt_input"),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accentPrimary,
+                        unfocusedBorderColor = palette.border,
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary
+                    )
+                )
+
+                if (isProcessing) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = statusMessage ?: "Matching color grade...",
+                        color = palette.accentPrimary,
+                        fontSize = 11.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(4.dp),
+                        color = palette.accentPrimary,
+                        trackColor = palette.border
+                    )
+                } else if (!successFeedback.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = successFeedback,
+                        color = palette.success,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                } else if (!statusMessage.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = statusMessage,
+                        color = palette.danger,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Button(
+                    onClick = {
+                        val look = customPrompt.trim().ifBlank { selectedMood }
+                        onApplyColorGrade(look)
+                    },
+                    enabled = !isProcessing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(uiConfig.scaledDp(42f))
+                        .testTag("apply_ai_colorize_button"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentPrimary,
+                        contentColor = palette.onAccentPrimary
+                    ),
+                    shape = uiConfig.buttonShape
+                ) {
+                    Icon(Icons.Default.ColorLens, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Apply AI Colorize", fontWeight = FontWeight.Bold)
                 }
             }
         }

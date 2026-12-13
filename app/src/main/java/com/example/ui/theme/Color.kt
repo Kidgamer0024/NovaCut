@@ -1,7 +1,12 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.model.TrackType
 
 // Legacy static palette constants (kept for backward compatibility)
 val StudioDarkBg = Color(0xFF000000)
@@ -43,6 +48,47 @@ enum class AppThemePreset(
     AMBER_CINEMA("Amber Cinema", "Warm carbon & cinema gold", 0xFFFFB020, 0xFF120E09),
     ROSE_PULSE("Rose Pulse", "Midnight ink & crimson coral", 0xFFFF3366, 0xFF12090D),
     MINIMAL_LIGHT("Minimal Light", "Clean daylight editorial paper", 0xFF111827, 0xFFF4F6FA)
+}
+
+enum class StudioUiStyle(
+    val displayName: String,
+    val description: String,
+    val recommendedCornerDp: Float,
+    val borderWidthDp: Float,
+    val recommendedScale: Float,
+    val surfaceAlpha: Float,
+    val useMonospaceFont: Boolean,
+    val useSerifFont: Boolean,
+    val elevationDp: Float
+) {
+    OBSIDIAN_MINIMAL("Obsidian Minimal", "Crisp studio darkroom frames", 12f, 1f, 1f, 1f, false, false, 0f),
+    NEON_GLASS("Neon Glass", "Translucent frosted glass layers", 18f, 1.25f, 1f, 0.82f, false, false, 4f),
+    BRUTALIST_SHARP("Brutalist Sharp", "Zero-radius architectural chrome", 0f, 2f, 1f, 0.96f, true, false, 0f),
+    SOFT_PILL("Soft Pill", "Plush pill buttons & rounded cards", 26f, 0.8f, 1.06f, 0.94f, false, false, 2f),
+    RETRO_ARCADE("Retro Arcade", "Stepped 4dp pixel bezels", 4f, 2f, 1f, 0.98f, true, false, 0f),
+    STUDIO_SLATE("Studio Slate", "Compact broadcast workstation", 10f, 1f, 0.94f, 0.96f, false, false, 2f),
+    AURORA_GLOW("Aurora Glow", "Luminous floating translucent panels", 20f, 1.4f, 1.03f, 0.76f, false, false, 6f),
+    CYBER_TERMINAL("Cyber Terminal", "HUD telemetry monospace aesthetic", 6f, 1.5f, 0.96f, 0.84f, true, false, 0f),
+    EDITORIAL_LUXE("Editorial Luxe", "Refined serif titles & thin strokes", 14f, 0.75f, 1f, 0.95f, false, true, 1f),
+    TACTILE_PRO("Tactile Elevated", "Chunky tactile surfaces & bold taps", 16f, 1.3f, 1.14f, 0.98f, false, false, 8f)
+}
+
+@Immutable
+data class StudioUiConfig(
+    val uiStyle: StudioUiStyle = StudioUiStyle.OBSIDIAN_MINIMAL,
+    val cornerRadiusDp: Float = 14f,
+    val buttonScale: Float = 1f,
+    val backgroundImageUri: String? = null,
+    val backgroundScrimAlpha: Float = 0.72f
+) {
+    val cardCornerDp: Dp get() = cornerRadiusDp.coerceIn(0f, 32f).dp
+    val buttonCornerDp: Dp get() = (cornerRadiusDp * 0.85f).coerceIn(0f, 30f).dp
+    val chipCornerDp: Dp get() = (cornerRadiusDp * 0.7f).coerceIn(0f, 26f).dp
+    val cardShape: Shape get() = RoundedCornerShape(cardCornerDp)
+    val buttonShape: Shape get() = RoundedCornerShape(buttonCornerDp)
+    val chipShape: Shape get() = RoundedCornerShape(chipCornerDp)
+
+    fun scaledDp(baseDp: Float): Dp = (baseDp * buttonScale.coerceIn(0.8f, 1.35f)).dp
 }
 
 @Immutable
@@ -308,4 +354,40 @@ fun paletteForPreset(preset: AppThemePreset): StudioPalette = when (preset) {
         dockForeground = Color(0xFF0F172A),
         panelBg = Color(0xFFFFFFFF)
     )
+}
+
+fun themedTrackColor(trackType: TrackType, palette: StudioPalette): Color {
+    if (palette.preset == AppThemePreset.MONOCHROME && palette.customThemeId == null) {
+        return when (trackType) {
+            TrackType.MAIN_VIDEO -> Color(0xFF2B2B2B)
+            TrackType.OVERLAY -> Color(0xFF3A3A3A)
+            TrackType.AUDIO -> Color(0xFF212121)
+            TrackType.TEXT_STICKER -> Color(0xFF474747)
+            TrackType.EFFECTS -> Color(0xFF323232)
+        }
+    }
+    val opaqueCard = palette.cardBg.copy(alpha = 1f)
+    val trackAccent = when (trackType) {
+        TrackType.MAIN_VIDEO -> palette.accentPrimary
+        TrackType.OVERLAY -> palette.accentSecondary
+        TrackType.AUDIO -> palette.success
+        TrackType.TEXT_STICKER -> palette.accentTertiary
+        TrackType.EFFECTS -> blendColor(palette.accentSecondary, palette.accentPrimary, 0.45f)
+    }
+    return blendColor(opaqueCard, trackAccent, if (palette.isLight) 0.28f else 0.36f)
+}
+
+fun themedTrackStrokeColor(trackType: TrackType, palette: StudioPalette): Color {
+    if (palette.preset == AppThemePreset.MONOCHROME && palette.customThemeId == null) {
+        return palette.border.copy(alpha = 1f)
+    }
+    val base = themedTrackColor(trackType, palette)
+    val accent = when (trackType) {
+        TrackType.MAIN_VIDEO -> palette.accentPrimary
+        TrackType.OVERLAY -> palette.accentSecondary
+        TrackType.AUDIO -> palette.success
+        TrackType.TEXT_STICKER -> palette.accentTertiary
+        TrackType.EFFECTS -> palette.accentSecondary
+    }
+    return blendColor(base, accent, if (palette.isLight) 0.42f else 0.38f)
 }

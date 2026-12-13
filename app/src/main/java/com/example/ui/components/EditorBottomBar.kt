@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.studioPalette
+import com.example.ui.theme.studioUiConfig
 
 enum class EditorDockOption(
     val tag: String,
@@ -62,18 +63,18 @@ enum class EditorDockOption(
     ADD("add", alwaysShown = true),
 
     // Default dock (when no clip is selected)
-    LAYOUT("layout"),
-    REMOVE_BG("remove_bg"),
-    SPLIT_PARTS("split_parts"),
-    UPSCALE("upscale"),
-    COLORIZE("colorize"),
-    DEPTH_CLOUD("depth_cloud"),
     EDIT("edit"),
     EFFECTS("effects"),
     CAPTIONS("captions"),
     FILTERS("filters"),
 
     // Clip-selected dock (when a clip is selected on the timeline)
+    LAYOUT("layout", clipSelectedOnly = true),
+    REMOVE_BG("remove_bg", clipSelectedOnly = true),
+    SPLIT_PARTS("split_parts", clipSelectedOnly = true),
+    UPSCALE("upscale", clipSelectedOnly = true),
+    COLORIZE("colorize", clipSelectedOnly = true),
+    DEPTH_CLOUD("depth_cloud", clipSelectedOnly = true),
     CLIP_SPLIT("clip_split", clipSelectedOnly = true),
     CLIP_TRANSFORM("clip_transform", clipSelectedOnly = true),
     CLIP_LAYER_UP("clip_layer_up", clipSelectedOnly = true),
@@ -430,13 +431,14 @@ private fun AddDockItem(
     onClick: () -> Unit
 ) {
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .widthIn(min = 52.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .widthIn(min = uiConfig.scaledDp(52f))
+            .clip(uiConfig.buttonShape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 2.dp)
             .semantics { contentDescription = label }
@@ -445,7 +447,7 @@ private fun AddDockItem(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(40.dp)
+                .size(uiConfig.scaledDp(40f))
                 .drawBehind {
                     drawCircle(
                         brush = Brush.radialGradient(
@@ -457,7 +459,7 @@ private fun AddDockItem(
                         radius = size.maxDimension * 0.72f
                     )
                 }
-                .clip(RoundedCornerShape(12.dp))
+                .clip(uiConfig.buttonShape)
                 .background(palette.accentPrimary)
         ) {
             Icon(
@@ -524,6 +526,7 @@ private fun CustomGlyphDockItem(
     glyph: @Composable (Color) -> Unit
 ) {
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
     val labelColor = if (isActive) palette.accentPrimary else palette.dockForeground.copy(alpha = 0.78f)
     val effectiveTint = if (isActive) palette.accentPrimary else tint
     Column(
@@ -531,8 +534,8 @@ private fun CustomGlyphDockItem(
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .widthIn(min = 54.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .widthIn(min = uiConfig.scaledDp(54f))
+            .clip(uiConfig.buttonShape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 4.dp)
             .semantics { contentDescription = label }
@@ -540,11 +543,11 @@ private fun CustomGlyphDockItem(
     ) {
         Surface(
             color = if (isActive) palette.accentPrimary.copy(alpha = 0.14f) else Color.Transparent,
-            shape = RoundedCornerShape(10.dp),
+            shape = uiConfig.buttonShape,
             border = if (isActive) BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.45f)) else null
         ) {
             Box(
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(uiConfig.scaledDp(34f)),
                 contentAlignment = Alignment.Center
             ) {
                 glyph(effectiveTint)

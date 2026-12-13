@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,7 +44,7 @@ enum class MediaRecordingFeature(
     CAMERA_AND_MICROPHONE(
         permissions = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO),
         title = "Camera & Microphone Access Required",
-        rationale = "Allow camera and microphone access to record video and audio clips directly into NovaCut."
+        rationale = "Allow camera and microphone access to record video and audio clips directly into Supernova."
     )
 }
 
@@ -55,6 +56,36 @@ data class MediaPermissionSnapshot(
     val missingPermissions: List<String>,
     val isFullyGranted: Boolean
 )
+
+@Stable
+data class MediaLibraryPermissionSnapshot(
+    val hasFullVisualMediaAccess: Boolean,
+    val hasPartialVisualMediaAccess: Boolean,
+    val hasAnyVisualMediaAccess: Boolean,
+    val hasAudioLibraryAccess: Boolean,
+    val missingVisualPermissions: List<String>,
+    val missingAudioPermissions: List<String>
+) {
+    val hasAllMediaAccess: Boolean
+        get() = hasFullVisualMediaAccess && hasAudioLibraryAccess
+}
+
+@Stable
+data class MediaLibraryPermissionControllerState(
+    val snapshot: MediaLibraryPermissionSnapshot,
+    val shouldShowVisualRationale: Boolean,
+    val shouldShowAudioRationale: Boolean,
+    val requestVisualPermissions: () -> Unit,
+    val requestAudioPermissions: () -> Unit,
+    val requestAllMediaPermissions: () -> Unit,
+    val openAppSettings: () -> Unit,
+    val refresh: () -> Unit
+) {
+    val hasAnyVisualAccess: Boolean get() = snapshot.hasAnyVisualMediaAccess
+    val hasFullVisualAccess: Boolean get() = snapshot.hasFullVisualMediaAccess
+    val hasPartialVisualAccess: Boolean get() = snapshot.hasPartialVisualMediaAccess
+    val hasAudioAccess: Boolean get() = snapshot.hasAudioLibraryAccess
+}
 
 @Stable
 data class MediaPermissionControllerState(
@@ -73,7 +104,7 @@ data class MediaPermissionControllerState(
 
 /**
  * Utility and Jetpack Compose runtime helper for checking, requesting, and
- * recovering denied CAMERA and RECORD_AUDIO permissions for media recording features.
+ * recovering denied CAMERA, RECORD_AUDIO, and device media library permissions.
  */
 class MediaPermissionHelper(context: Context) {
 
@@ -89,6 +120,51 @@ class MediaPermissionHelper(context: Context) {
     fun hasCameraPermission(): Boolean = isPermissionGranted(CAMERA_PERMISSION)
 
     fun hasMicrophonePermission(): Boolean = isPermissionGranted(MICROPHONE_PERMISSION)
+
+    fun hasFullVisualMediaPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            isPermissionGranted(Manifest.permission.READ_MEDIA_IMAGES) &&
+                isPermissionGranted(Manifest.permission.READ_MEDIA_VIDEO)
+        } else {
+            isPermissionGranted(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    fun hasPartialVisualMediaPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        return !hasFullVisualMediaPermission() &&
+            isPermissionGranted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+    }
+
+    fun hasVisualMediaAccess(): Boolean {
+        return hasFullVisualMediaPermission() || hasPartialVisualMediaPermission()
+    }
+
+    fun hasAudioLibraryPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            isPermissionGranted(Manifest.permission.READ_MEDIA_AUDIO)
+        } else {
+            isPermissionGranted(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    fun evaluateMediaLibrary(): MediaLibraryPermissionSnapshot {
+        val fullVisual = hasFullVisualMediaPermission()
+        val partialVisual = hasPartialVisualMediaPermission()
+        val audioGranted = hasAudioLibraryPermission()
+        val missingVisual = if (fullVisual) emptyList() else getVisualMediaPermissionsForSdk(Build.VERSION.SDK_INT)
+            .filter { !isPermissionGranted(it) }
+        val missingAudio = if (audioGranted) emptyList() else getAudioLibraryPermissionsForSdk(Build.VERSION.SDK_INT)
+            .filter { !isPermissionGranted(it) }
+        return MediaLibraryPermissionSnapshot(
+            hasFullVisualMediaAccess = fullVisual,
+            hasPartialVisualMediaAccess = partialVisual,
+            hasAnyVisualMediaAccess = fullVisual || partialVisual,
+            hasAudioLibraryAccess = audioGranted,
+            missingVisualPermissions = missingVisual,
+            missingAudioPermissions = missingAudio
+        )
+    }
 
     fun evaluateFeature(
         feature: MediaRecordingFeature = MediaRecordingFeature.CAMERA_AND_MICROPHONE
@@ -119,6 +195,14 @@ class MediaPermissionHelper(context: Context) {
         if (activity == null) return false
         return getMissingPermissions(feature).any { permission ->
             ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
+        }
+    }
+
+    fun shouldShowRationaleForPermissions(activity: Activity?, permissions: List<String>): Boolean {
+        if (activity == null) return false
+        return permissions.any { permission ->
+            !isPermissionGranted(permission) &&
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
         }
     }
 
@@ -162,6 +246,33 @@ class MediaPermissionHelper(context: Context) {
             CAMERA_PERMISSION,
             MICROPHONE_PERMISSION
         )
+
+        fun getVisualMediaPermissionsForSdk(sdkInt: Int = Build.VERSION.SDK_INT): List<String> {
+            return when {
+                sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> listOf(
+                    Manifest.permission.READ_MEDIA_IMAGES,
+                    Manifest.permission.READ_MEDIA_VIDEO,
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                )
+                sdkInt >= Build.VERSION_CODES.TIRAMISU -> listOf(
+                    Manifest.permission.READ_MEDIA_IMAGES,
+                    Manifest.permission.READ_MEDIA_VIDEO
+                )
+                else -> listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+        }
+
+        fun getAudioLibraryPermissionsForSdk(sdkInt: Int = Build.VERSION.SDK_INT): List<String> {
+            return if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
+                listOf(Manifest.permission.READ_MEDIA_AUDIO)
+            } else {
+                listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+        }
+
+        fun getAllMediaLibraryPermissionsForSdk(sdkInt: Int = Build.VERSION.SDK_INT): List<String> {
+            return (getVisualMediaPermissionsForSdk(sdkInt) + getAudioLibraryPermissionsForSdk(sdkInt)).distinct()
+        }
 
         tailrec fun findActivity(context: Context): Activity? = when (context) {
             is Activity -> context
@@ -232,6 +343,99 @@ fun rememberMediaPermissionState(
                 )
             } else {
                 launcher.launch(missing)
+            }
+        },
+        openAppSettings = {
+            helper.openAppSettings(context)
+        },
+        refresh = {
+            refreshTick++
+        }
+    )
+}
+
+@Composable
+fun rememberMediaLibraryPermissionState(
+    onPermissionsUpdated: (MediaLibraryPermissionSnapshot, Map<String, Boolean>) -> Unit = { _, _ -> }
+): MediaLibraryPermissionControllerState {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val helper = remember(context) { MediaPermissionHelper(context) }
+    val activity = remember(context) { MediaPermissionHelper.findActivity(context) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grantResults ->
+        refreshTick++
+        val snap = helper.evaluateMediaLibrary()
+        onPermissionsUpdated(snap, grantResults)
+    }
+
+    val snapshot = remember(refreshTick, helper) {
+        helper.evaluateMediaLibrary()
+    }
+    val visualRationale = remember(refreshTick, activity, snapshot) {
+        helper.shouldShowRationaleForPermissions(
+            activity,
+            MediaPermissionHelper.getVisualMediaPermissionsForSdk()
+        )
+    }
+    val audioRationale = remember(refreshTick, activity, snapshot) {
+        helper.shouldShowRationaleForPermissions(
+            activity,
+            MediaPermissionHelper.getAudioLibraryPermissionsForSdk()
+        )
+    }
+
+    return MediaLibraryPermissionControllerState(
+        snapshot = snapshot,
+        shouldShowVisualRationale = visualRationale,
+        shouldShowAudioRationale = audioRationale,
+        requestVisualPermissions = {
+            val perms = MediaPermissionHelper.getVisualMediaPermissionsForSdk()
+            val toRequest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && snapshot.hasPartialVisualMediaAccess) {
+                perms
+            } else {
+                perms.filter { !helper.isPermissionGranted(it) }
+            }
+            if (toRequest.isEmpty()) {
+                refreshTick++
+                onPermissionsUpdated(helper.evaluateMediaLibrary(), emptyMap())
+            } else {
+                launcher.launch(toRequest.toTypedArray())
+            }
+        },
+        requestAudioPermissions = {
+            val perms = MediaPermissionHelper.getAudioLibraryPermissionsForSdk()
+                .filter { !helper.isPermissionGranted(it) }
+            if (perms.isEmpty()) {
+                refreshTick++
+                onPermissionsUpdated(helper.evaluateMediaLibrary(), emptyMap())
+            } else {
+                launcher.launch(perms.toTypedArray())
+            }
+        },
+        requestAllMediaPermissions = {
+            val perms = MediaPermissionHelper.getAllMediaLibraryPermissionsForSdk()
+                .filter { !helper.isPermissionGranted(it) || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && snapshot.hasPartialVisualMediaAccess) }
+            if (perms.isEmpty()) {
+                refreshTick++
+                onPermissionsUpdated(helper.evaluateMediaLibrary(), emptyMap())
+            } else {
+                launcher.launch(perms.toTypedArray())
             }
         },
         openAppSettings = {

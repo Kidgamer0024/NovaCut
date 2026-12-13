@@ -23,8 +23,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
@@ -41,8 +44,10 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -86,6 +91,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -105,16 +111,22 @@ import com.example.ui.EditorViewModel
 import com.example.ui.ProjectSortMode
 import com.example.ui.components.ExportRenderDialog
 import com.example.ui.components.ProfileSettingsTab
+import com.example.ui.components.SettingsSectionHeader
 import com.example.ui.components.Studio3DMakerTab
+import com.example.ui.components.StudioSettingsContent
 import com.example.ui.components.ThemePickerDialog
 import com.example.ui.components.VideoLibrarySheet
+import com.example.ui.theme.StudioWallpaperBackdrop
 import com.example.ui.theme.ThemeManager
 import com.example.ui.theme.studioPalette
+import com.example.ui.theme.studioStrings
+import com.example.ui.theme.studioUiConfig
 
 private enum class LandingTab {
     PROJECTS,
     STUDIO_3D,
-    PROFILE_SETTINGS
+    PROFILE_SETTINGS,
+    SETTINGS
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -135,8 +147,10 @@ fun LandingScreen(
     val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
     val currentProject by viewModel.currentProject.collectAsStateWithLifecycle()
     val currentTheme by ThemeManager.currentTheme.collectAsStateWithLifecycle()
-    val activeThemeName by ThemeManager.activeThemeName.collectAsStateWithLifecycle()
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
+    val strings = studioStrings()
+    val context = LocalContext.current
 
     // Navigation & Dialog States
     var selectedTab by rememberSaveable { mutableStateOf(LandingTab.PROJECTS) }
@@ -152,21 +166,25 @@ fun LandingScreen(
         selectedTab = LandingTab.PROJECTS
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = palette.darkBg,
-        floatingActionButton = {
-            if (selectedTab == LandingTab.PROJECTS) {
-                ExtendedFloatingActionButton(
-                    onClick = { showNewProjectDialog = true },
-                    containerColor = palette.accentPrimary,
-                    contentColor = palette.onAccentPrimary,
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("New Project", fontWeight = FontWeight.Bold) },
-                    modifier = Modifier.testTag("new_project_fab")
-                )
-            }
-        },
+    Box(modifier = modifier.fillMaxSize()) {
+        StudioWallpaperBackdrop()
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            floatingActionButton = {
+                if (selectedTab == LandingTab.PROJECTS) {
+                    ExtendedFloatingActionButton(
+                        onClick = { showNewProjectDialog = true },
+                        containerColor = palette.accentPrimary,
+                        contentColor = palette.onAccentPrimary,
+                        shape = uiConfig.buttonShape,
+                        icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                        text = { Text(strings.newProject, fontWeight = FontWeight.Bold) },
+                        modifier = Modifier.testTag("new_project_fab")
+                    )
+                }
+            },
         bottomBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 HorizontalDivider(color = palette.border)
@@ -189,15 +207,16 @@ fun LandingScreen(
                         icon = {
                             Icon(
                                 imageVector = Icons.Default.Movie,
-                                contentDescription = "Projects"
+                                contentDescription = strings.navProjects
                             )
                         },
                         label = {
                             Text(
-                                text = "Projects",
+                                text = strings.navProjects,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         colors = navColors,
@@ -209,15 +228,16 @@ fun LandingScreen(
                         icon = {
                             Icon(
                                 imageVector = Icons.Default.ViewInAr,
-                                contentDescription = "3D Studio"
+                                contentDescription = strings.navStudio3D
                             )
                         },
                         label = {
                             Text(
-                                text = "3D Studio",
+                                text = strings.navStudio3D,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         colors = navColors,
@@ -229,19 +249,41 @@ fun LandingScreen(
                         icon = {
                             Icon(
                                 imageVector = Icons.Default.Person,
-                                contentDescription = "Profile & Settings"
+                                contentDescription = strings.navProfile
                             )
                         },
                         label = {
                             Text(
-                                text = "Profile",
+                                text = strings.navProfile,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         colors = navColors,
                         modifier = Modifier.testTag("landing_tab_profile_settings")
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == LandingTab.SETTINGS,
+                        onClick = { selectedTab = LandingTab.SETTINGS },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = strings.navSettings
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = strings.navSettings,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        colors = navColors,
+                        modifier = Modifier.testTag("landing_tab_settings")
                     )
                 }
             }
@@ -268,18 +310,7 @@ fun LandingScreen(
                             .fillMaxSize()
                             .testTag("landing_projects_grid")
                     ) {
-                        // 1. Studio Header & Branding
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            LandingHeader(
-                                totalProjects = allProjectsCount.size,
-                                themeName = activeThemeName,
-                                onThemePickerClicked = { showThemePickerDialog = true },
-                                onVideoLibraryClicked = { showVideoLibraryDialog = true },
-                                onNewProjectClicked = { showNewProjectDialog = true }
-                            )
-                        }
-
-            // 2. Search & Filter Bar
+                        // 1. Search & Filter Bar (Hero card removed per user request)
             item(span = { GridItemSpan(maxLineSpan) }) {
                 LandingSearchAndSortBar(
                     searchQuery = searchQuery,
@@ -446,6 +477,19 @@ fun LandingScreen(
                             viewModel.selectProject(projectId)
                             viewModel.onAddLayerClipConfirmed(clip)
                             onOpenProject(projectId)
+                        },
+                        onCreateProjectWith3DScene = { title, clips ->
+                            viewModel.createProject(title)
+                            viewModel.onAddLayerClipsConfirmed(clips)
+                            onOpenProject(viewModel.currentProject.value.id)
+                        },
+                        onAdd3DSceneToExistingProject = { projectId, clips ->
+                            viewModel.selectProject(projectId)
+                            viewModel.onAddLayerClipsConfirmed(clips)
+                            onOpenProject(projectId)
+                        },
+                        buildAnimatedClip = { title, cfg, dur, kfs ->
+                            viewModel.buildAnimated3DClip(title, cfg, dur, kfs, 0L)
                         }
                     )
                 }
@@ -459,11 +503,72 @@ fun LandingScreen(
                         onSignOutClicked = onSignOutClicked,
                         onSignInClicked = onSignInClicked,
                         onOpenThemePicker = { showThemePickerDialog = true },
-                        onOpenVideoLibrary = { showVideoLibraryDialog = true }
+                        onOpenVideoLibrary = { showVideoLibraryDialog = true },
+                        showEmbeddedSettings = false,
+                        onOpenSettingsTab = { selectedTab = LandingTab.SETTINGS }
                     )
+                }
+                LandingTab.SETTINGS -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = innerPadding.calculateTopPadding() + 12.dp,
+                                bottom = innerPadding.calculateBottomPadding() + 24.dp
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 640.dp)
+                                .testTag("settings_tab_root"),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SettingsSectionHeader(title = strings.settingsTitle.uppercase())
+                            StudioSettingsContent(
+                                viewModel = viewModel,
+                                onOpenThemePicker = { showThemePickerDialog = true },
+                                onOpenVideoLibrary = { showVideoLibraryDialog = true },
+                                onAddVideoToLibrary = { showVideoLibraryDialog = true },
+                                footerExtra = {
+                                    OutlinedButton(
+                                        onClick = {
+                                            StudioSettingsManager.resetToDefaults(context)
+                                            ThemeManager.resetUiConfig(context)
+                                            val defaults = StudioSettingsManager.settings.value
+                                            viewModel.setHardwareAccelerationEnabled(defaults.defaultHardwareAcceleration)
+                                            viewModel.setPreviewRenderScale(defaults.defaultPreviewScale)
+                                            viewModel.setMagneticSnapEnabled(defaults.defaultMagneticSnap)
+                                            viewModel.setUseProxiesEnabled(defaults.defaultUseProxies)
+                                        },
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
+                                        shape = uiConfig.buttonShape,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(uiConfig.scaledDp(48f))
+                                            .testTag("settings_reset_defaults_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.RestartAlt,
+                                            contentDescription = null,
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.resetDefaults, color = palette.textSecondary, fontSize = 12.sp)
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
     }
 
     // --- RENAME DIALOG ---
@@ -651,234 +756,6 @@ fun LandingScreen(
                 showVideoLibraryDialog = false
             }
         )
-    }
-}
-
-@Composable
-private fun LandingHeader(
-    totalProjects: Int,
-    themeName: String,
-    onThemePickerClicked: () -> Unit,
-    onVideoLibraryClicked: () -> Unit,
-    onNewProjectClicked: () -> Unit
-) {
-    val palette = studioPalette()
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(
-                1.dp,
-                Brush.horizontalGradient(listOf(palette.accentPrimary.copy(alpha = 0.45f), palette.border)),
-                RoundedCornerShape(16.dp)
-            ),
-        color = palette.surface
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            palette.accentPrimary.copy(alpha = 0.08f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                .padding(16.dp)
-        ) {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color.Transparent,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.45f)),
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.novacut_app_icon),
-                                contentDescription = "NovaCut Logo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "NovaCut",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = palette.accentContainer,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
-                                ) {
-                                    Text(
-                                        text = "PRO",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.onAccentContainer,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 9.sp,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "Advanced Mobile Video & Motion Studio",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.textMuted,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        IconButton(
-                            onClick = onVideoLibraryClicked,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-                                .background(palette.surfaceVariant)
-                                .testTag("landing_video_library_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.VideoLibrary,
-                                contentDescription = "Video Library",
-                                tint = palette.accentPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = palette.surfaceVariant,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onThemePickerClicked() }
-                            .testTag("landing_theme_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Palette,
-                                contentDescription = "Theme: $themeName",
-                                tint = palette.accentPrimary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = themeName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Total project counter pill
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = palette.surfaceVariant,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Storage,
-                                contentDescription = null,
-                                tint = palette.accentTertiary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "$totalProjects Saved",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.textSecondary,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Hero New Project Banner Button
-                Button(
-                    onClick = onNewProjectClicked,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                        .testTag("new_project_hero_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accentPrimary,
-                        contentColor = palette.onAccentPrimary
-                    ),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Create New Video Project",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                }
-            }
-        }
     }
 }
 

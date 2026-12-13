@@ -6,10 +6,16 @@ import com.example.engine.gpu.PreviewRenderScale
 import com.example.model.AspectRatio
 import com.example.model.ExportResolution
 import com.example.model.FrameRate
+import com.example.ui.theme.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+
+enum class EditorUiMode(val label: String, val tagline: String) {
+    STANDARD("Standard", "Mobile dock & tabbed tools"),
+    PROFESSIONAL("Professional", "NLE rail, transport & pinned timeline")
+}
 
 data class StudioSettings(
     val defaultAspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
@@ -19,7 +25,9 @@ data class StudioSettings(
     val defaultHardwareAcceleration: Boolean = true,
     val defaultPreviewScale: PreviewRenderScale = PreviewRenderScale.FULL,
     val defaultUseProxies: Boolean = false,
-    val defaultClipDurationMs: Long = 5000L
+    val defaultClipDurationMs: Long = 5000L,
+    val appLanguage: AppLanguage = AppLanguage.ENGLISH,
+    val editorUiMode: EditorUiMode = EditorUiMode.STANDARD
 )
 
 data class StudioCacheStats(
@@ -41,6 +49,8 @@ object StudioSettingsManager {
     private const val KEY_PREVIEW_SCALE = "default_preview_scale"
     private const val KEY_USE_PROXIES = "default_use_proxies"
     private const val KEY_CLIP_DURATION_MS = "default_clip_duration_ms"
+    private const val KEY_APP_LANGUAGE = "app_language"
+    private const val KEY_EDITOR_UI_MODE = "editor_ui_mode"
 
     private val _settings = MutableStateFlow(StudioSettings())
     val settings: StateFlow<StudioSettings> = _settings.asStateFlow()
@@ -63,6 +73,12 @@ object StudioSettingsManager {
         val scale = runCatching {
             PreviewRenderScale.valueOf(prefs.getString(KEY_PREVIEW_SCALE, PreviewRenderScale.FULL.name) ?: PreviewRenderScale.FULL.name)
         }.getOrDefault(PreviewRenderScale.FULL)
+        val lang = runCatching {
+            AppLanguage.valueOf(prefs.getString(KEY_APP_LANGUAGE, AppLanguage.ENGLISH.name) ?: AppLanguage.ENGLISH.name)
+        }.getOrDefault(AppLanguage.ENGLISH)
+        val uiMode = runCatching {
+            EditorUiMode.valueOf(prefs.getString(KEY_EDITOR_UI_MODE, EditorUiMode.STANDARD.name) ?: EditorUiMode.STANDARD.name)
+        }.getOrDefault(EditorUiMode.STANDARD)
 
         _settings.value = StudioSettings(
             defaultAspectRatio = aspect,
@@ -72,8 +88,18 @@ object StudioSettingsManager {
             defaultHardwareAcceleration = prefs.getBoolean(KEY_HW_ACCEL, true),
             defaultPreviewScale = scale,
             defaultUseProxies = prefs.getBoolean(KEY_USE_PROXIES, false),
-            defaultClipDurationMs = prefs.getLong(KEY_CLIP_DURATION_MS, 5000L).coerceIn(1000L, 15_000L)
+            defaultClipDurationMs = prefs.getLong(KEY_CLIP_DURATION_MS, 5000L).coerceIn(1000L, 15_000L),
+            appLanguage = lang,
+            editorUiMode = uiMode
         )
+    }
+
+    fun setAppLanguage(language: AppLanguage, context: Context? = null) {
+        updateSettings(context) { it.copy(appLanguage = language) }
+    }
+
+    fun setEditorUiMode(mode: EditorUiMode, context: Context? = null) {
+        updateSettings(context) { it.copy(editorUiMode = mode) }
     }
 
     fun updateSettings(context: Context? = null, transform: (StudioSettings) -> StudioSettings) {
@@ -123,6 +149,8 @@ object StudioSettingsManager {
             ?.putString(KEY_PREVIEW_SCALE, value.defaultPreviewScale.name)
             ?.putBoolean(KEY_USE_PROXIES, value.defaultUseProxies)
             ?.putLong(KEY_CLIP_DURATION_MS, value.defaultClipDurationMs)
+            ?.putString(KEY_APP_LANGUAGE, value.appLanguage.name)
+            ?.putString(KEY_EDITOR_UI_MODE, value.editorUiMode.name)
             ?.apply()
     }
 }

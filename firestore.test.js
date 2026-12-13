@@ -459,7 +459,78 @@ test("Video Library: non-admin cannot add clips, admin can add, list, chunk-uplo
     bobDb.collection("video_library").doc("clip_2").collection("chunks").get()
   );
 
+  // Admin Alice uploads photo and audio metadata + 50 MB scale chunk bounds (index 105, 670k base64 chars)
+  await assertSucceeds(
+    aliceDb
+      .collection("video_library")
+      .doc("clip_photo")
+      .set(
+        validClipData(ALICE_UID, ts, {
+          title: "Neon Sky Backdrop",
+          category: "Photos",
+          mimeType: "image/png",
+          durationMs: 5000,
+        })
+      )
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection("video_library")
+      .doc("clip_audio")
+      .set(
+        validClipData(ALICE_UID, ts, {
+          title: "Synthwave Bassline",
+          category: "Audio",
+          mimeType: "audio/mpeg",
+          durationMs: 42000,
+          sourceKind: "firestore_chunks",
+          chunkCount: 105,
+          fileSizeBytes: 52428800,
+        })
+      )
+  );
+  const largeBase64 = "A".repeat(670000);
+  await assertSucceeds(
+    aliceDb
+      .collection("video_library")
+      .doc("clip_audio")
+      .collection("chunks")
+      .doc("chunk_105")
+      .set({
+        index: 105,
+        dataBase64: largeBase64,
+        uploadedByUid: ALICE_UID,
+        visibility: "public",
+        createdAt: ts,
+      })
+  );
+  // Chunk index > 120 must be rejected
+  await assertFails(
+    aliceDb
+      .collection("video_library")
+      .doc("clip_audio")
+      .collection("chunks")
+      .doc("chunk_121")
+      .set({
+        index: 121,
+        dataBase64: "AAAA",
+        uploadedByUid: ALICE_UID,
+        visibility: "public",
+        createdAt: ts,
+      })
+  );
+
   // Admin Alice deletes chunks & clips -> succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("video_library")
+      .doc("clip_audio")
+      .collection("chunks")
+      .doc("chunk_105")
+      .delete()
+  );
+  await assertSucceeds(aliceDb.collection("video_library").doc("clip_audio").delete());
+  await assertSucceeds(aliceDb.collection("video_library").doc("clip_photo").delete());
   await assertSucceeds(
     aliceDb
       .collection("video_library")

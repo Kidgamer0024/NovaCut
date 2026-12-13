@@ -40,7 +40,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.StudioSettingsManager
 import com.example.ui.EditorViewModel
+import com.example.ui.theme.ThemeManager
 import com.example.ui.theme.studioPalette
+import com.example.ui.theme.studioStrings
+import com.example.ui.theme.studioUiConfig
 
 @Composable
 fun SettingsDialog(
@@ -51,6 +54,8 @@ fun SettingsDialog(
     onDismiss: () -> Unit
 ) {
     val palette = studioPalette()
+    val uiConfig = studioUiConfig()
+    val strings = studioStrings()
     val context = LocalContext.current
 
     Dialog(onDismissRequest = onDismiss) {
@@ -58,10 +63,10 @@ fun SettingsDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 660.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(uiConfig.cardShape)
                 .testTag("studio_settings_dialog"),
             color = palette.surface,
-            shape = RoundedCornerShape(18.dp),
+            shape = uiConfig.cardShape,
             border = BorderStroke(1.dp, palette.border)
         ) {
             Column(
@@ -87,13 +92,13 @@ fun SettingsDialog(
                         )
                         Column {
                             Text(
-                                text = "Studio Settings",
+                                text = strings.settingsTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.textPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Theme, project defaults & render pipeline",
+                                text = "${strings.languageLabel} • ${strings.customThemes}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.textMuted,
                                 fontSize = 11.sp
@@ -133,6 +138,7 @@ fun SettingsDialog(
                             OutlinedButton(
                                 onClick = {
                                     StudioSettingsManager.resetToDefaults(context)
+                                    ThemeManager.resetUiConfig(context)
                                     val defaults = StudioSettingsManager.settings.value
                                     viewModel?.setHardwareAccelerationEnabled(defaults.defaultHardwareAcceleration)
                                     viewModel?.setPreviewRenderScale(defaults.defaultPreviewScale)
@@ -140,10 +146,10 @@ fun SettingsDialog(
                                     viewModel?.setUseProxiesEnabled(defaults.defaultUseProxies)
                                 },
                                 border = BorderStroke(1.dp, palette.border),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = uiConfig.buttonShape,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(uiConfig.scaledDp(48f))
                                     .testTag("settings_reset_defaults_button")
                             ) {
                                 Icon(
@@ -153,7 +159,7 @@ fun SettingsDialog(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Reset Defaults", color = palette.textSecondary, fontSize = 12.sp)
+                                Text(strings.resetDefaults, color = palette.textSecondary, fontSize = 12.sp)
                             }
 
                             Button(
@@ -162,13 +168,13 @@ fun SettingsDialog(
                                     containerColor = palette.accentPrimary,
                                     contentColor = palette.onAccentPrimary
                                 ),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = uiConfig.buttonShape,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(uiConfig.scaledDp(48f))
                                     .testTag("settings_done_button")
                             ) {
-                                Text("Done", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(strings.done, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
                     }

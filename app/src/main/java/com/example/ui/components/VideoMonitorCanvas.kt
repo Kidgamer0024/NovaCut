@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
@@ -76,6 +77,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.DeviceMediaScanner
+import com.example.engine.EffectClipModulation
+import com.example.engine.EffectCompositor
 import com.example.engine.EffectRenderer
 import com.example.engine.KeyframeEvaluator
 import com.example.engine.MaskCompositor
@@ -101,9 +104,11 @@ import com.example.model.ProxyStatus
 import com.example.model.StickerConfig
 import com.example.model.TransformState
 import com.example.ui.theme.studioPalette
+import com.example.ui.theme.studioUiConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -131,6 +136,8 @@ fun VideoMonitorCanvas(
     cachedTransformLookup: ((String) -> TransformState?)? = null,
     ramTransformLookup: ((Long, String) -> TransformState?)? = null,
     onCyclePreviewScale: () -> Unit = {},
+    showOverlayHud: Boolean = true,
+    showSafeGrid: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
@@ -431,11 +438,18 @@ fun VideoMonitorCanvas(
         }
     }
 
+    val uiConfig = studioUiConfig()
+    val monitorOuterBg = if (uiConfig.backgroundImageUri != null) {
+        Color.Transparent
+    } else {
+        palette.darkBg.copy(alpha = uiConfig.uiStyle.surfaceAlpha)
+    }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .background(palette.darkBg)
-            .border(1.dp, palette.border)
+            .clip(uiConfig.buttonShape)
+            .background(monitorOuterBg)
+            .border(uiConfig.uiStyle.borderWidthDp.dp, palette.border, uiConfig.buttonShape)
             .clipToBounds(),
         contentAlignment = Alignment.Center
     ) {
@@ -728,6 +742,32 @@ fun VideoMonitorCanvas(
                             val bw = boundsSize.width.coerceAtLeast(16f)
                             val bh = boundsSize.height.coerceAtLeast(16f)
 
+                            val clipLocalMs = (drawTimeMs - clip.startTimeMs).coerceAtLeast(0L)
+                            val fxMod = EffectCompositor.evaluateClipModulation(
+                                effects = clip.effects,
+                                clipLocalMs = clipLocalMs,
+                                globalTimeMs = drawTimeMs,
+                                canvasW = bw,
+                                canvasH = bh,
+                                scaleRef = (minOf(canvasW, canvasH) / 420f).coerceAtLeast(0.25f)
+                            )
+                            val finalClipColorFilter = if (fxMod.combinedColorMatrix != null) {
+                                val combinedMat = EffectCompositor.combineColorMatrices(
+                                    layer.colorMatrixValues,
+                                    fxMod.combinedColorMatrix
+                                ) ?: fxMod.combinedColorMatrix
+                                ColorFilter.colorMatrix(ColorMatrix(combinedMat))
+                            } else {
+                                clipColorFilter
+                            }
+
+                            val modCenterX = centerX + fxMod.offsetX
+                            val modCenterY = centerY + fxMod.offsetY
+                            val modScaleX = effScaleX * fxMod.scaleXMult
+                            val modScaleY = effScaleY * fxMod.scaleYMult
+                            val modRotation = transform.rotation + fxMod.rotationDeg
+                            val modSkewX = transform.skewX + fxMod.skewXDeg
+
                             val effectiveTransform = transform.copy(
                                 opacity = layer.effectiveAlpha
                             )
@@ -754,20 +794,20 @@ fun VideoMonitorCanvas(
                                     val ghostAlpha = (effectiveTransform.opacity * clip.motionBlur.intensity * 0.24f / step).coerceIn(0f, 0.5f)
                                     val ghostT = effectiveTransform.copy(opacity = ghostAlpha)
                                     translate(
-                                        left = centerX - layer.motionBlurVelDx * frac * clip.motionBlur.intensity + transform.pivotX,
-                                        top = centerY - layer.motionBlurVelDy * frac * clip.motionBlur.intensity + transform.pivotY
+                                        left = modCenterX - layer.motionBlurVelDx * frac * clip.motionBlur.intensity + transform.pivotX,
+                                        top = modCenterY - layer.motionBlurVelDy * frac * clip.motionBlur.intensity + transform.pivotY
                                     ) {
-                                        rotate(degrees = transform.rotation) {
-                                            val hasSkew = abs(transform.skewX) > 0.01f || abs(transform.skewY) > 0.01f
+                                        rotate(degrees = modRotation) {
+                                            val hasSkew = abs(modSkewX) > 0.01f || abs(transform.skewY) > 0.01f
                                             if (hasSkew) {
                                                 drawContext.canvas.nativeCanvas.save()
                                                 drawContext.canvas.nativeCanvas.skew(
-                                                    tan(Math.toRadians(transform.skewX.toDouble())).toFloat(),
+                                                    tan(Math.toRadians(modSkewX.toDouble())).toFloat(),
                                                     tan(Math.toRadians(transform.skewY.toDouble())).toFloat()
                                                 )
                                             }
                                             try {
-                                                scale(scaleX = effScaleX, scaleY = effScaleY) {
+                                                scale(scaleX = modScaleX, scaleY = modScaleY) {
                                                     translate(left = -transform.pivotX, top = -transform.pivotY) {
                                                         clipRect(-bw / 2f, -bh / 2f, -bw / 2f + bw * wipeFraction, bh / 2f) {
                                                             drawClipLayerContent(
@@ -780,7 +820,7 @@ fun VideoMonitorCanvas(
                                                                 clipBitmaps = clipBitmaps,
                                                                 activePipeline = activePipeline,
                                                                 previewScale = previewRenderScale,
-                                                                clipColorFilter = clipColorFilter,
+                                                                clipColorFilter = finalClipColorFilter,
                                                                 transform = ghostT,
                                                                 textMeasurer = textMeasurer,
                                                                 textLayoutCache = textLayoutCache,
@@ -801,20 +841,20 @@ fun VideoMonitorCanvas(
 
                             // Main layer render with Pivot-anchored rotation/skew/scale + BlendMode layer
                             translate(
-                                left = centerX + transform.pivotX,
-                                top = centerY + transform.pivotY
+                                left = modCenterX + transform.pivotX,
+                                top = modCenterY + transform.pivotY
                             ) {
-                                rotate(degrees = transform.rotation) {
-                                    val hasSkew = abs(transform.skewX) > 0.01f || abs(transform.skewY) > 0.01f
+                                rotate(degrees = modRotation) {
+                                    val hasSkew = abs(modSkewX) > 0.01f || abs(transform.skewY) > 0.01f
                                     if (hasSkew) {
                                         drawContext.canvas.nativeCanvas.save()
                                         drawContext.canvas.nativeCanvas.skew(
-                                            tan(Math.toRadians(transform.skewX.toDouble())).toFloat(),
+                                            tan(Math.toRadians(modSkewX.toDouble())).toFloat(),
                                             tan(Math.toRadians(transform.skewY.toDouble())).toFloat()
                                         )
                                     }
                                     try {
-                                    scale(scaleX = effScaleX, scaleY = effScaleY) {
+                                    scale(scaleX = modScaleX, scaleY = modScaleY) {
                                         translate(left = -transform.pivotX, top = -transform.pivotY) {
                                             if (!skipDrawBecauseGlRendered) {
                                                 val layerPaint = if (resolvedBlend != BlendMode.SrcOver) {
@@ -849,23 +889,26 @@ fun VideoMonitorCanvas(
 
                                                         clipPath(transformedMaskPath) {
                                                             clipRect(-bw / 2f, -bh / 2f, -bw / 2f + bw * wipeFraction, bh / 2f) {
-                                                                drawClipLayerContent(
+                                                                drawModulatedClipLayerContent(
                                                                     context = context,
                                                                     clip = clip,
                                                                     currentTimeMs = drawTimeMs,
                                                                     sourceTimeMs = layer.sourceTimeMs,
                                                                     canvasW = canvasW,
                                                                     canvasH = canvasH,
+                                                                    clipBoundW = bw,
+                                                                    clipBoundH = bh,
                                                                     clipBitmaps = clipBitmaps,
                                                                     activePipeline = activePipeline,
                                                                     previewScale = previewRenderScale,
-                                                                    clipColorFilter = clipColorFilter,
+                                                                    clipColorFilter = finalClipColorFilter,
+                                                                    modulation = fxMod,
                                                                     transform = maskedTransform,
                                                                     textMeasurer = textMeasurer,
                                                                     textLayoutCache = textLayoutCache,
                                                                     useProxies = useProxies
                                                                 )
-                                                                clip.effects.filter { it.isEnabled }.forEach { fx ->
+                                                                clip.effects.filter { it.isActiveAt(clipLocalMs) }.forEach { fx ->
                                                                     EffectRenderer.run {
                                                                         drawEffectOverlay(
                                                                             effect = fx,
@@ -908,23 +951,26 @@ fun VideoMonitorCanvas(
                                                         }
                                                     } else {
                                                         clipRect(-bw / 2f, -bh / 2f, -bw / 2f + bw * wipeFraction, bh / 2f) {
-                                                            drawClipLayerContent(
+                                                            drawModulatedClipLayerContent(
                                                                 context = context,
                                                                 clip = clip,
                                                                 currentTimeMs = drawTimeMs,
                                                                 sourceTimeMs = layer.sourceTimeMs,
                                                                 canvasW = canvasW,
                                                                 canvasH = canvasH,
+                                                                clipBoundW = bw,
+                                                                clipBoundH = bh,
                                                                 clipBitmaps = clipBitmaps,
                                                                 activePipeline = activePipeline,
                                                                 previewScale = previewRenderScale,
-                                                                clipColorFilter = clipColorFilter,
+                                                                clipColorFilter = finalClipColorFilter,
+                                                                modulation = fxMod,
                                                                 transform = effectiveTransform,
                                                                 textMeasurer = textMeasurer,
                                                                 textLayoutCache = textLayoutCache,
                                                                 useProxies = useProxies
                                                             )
-                                                            clip.effects.filter { it.isEnabled }.forEach { fx ->
+                                                            clip.effects.filter { it.isActiveAt(clipLocalMs) }.forEach { fx ->
                                                                 EffectRenderer.run {
                                                                     drawEffectOverlay(
                                                                         effect = fx,
@@ -1047,10 +1093,32 @@ fun VideoMonitorCanvas(
                     } else {
                         renderScenePass()
                     }
+
+                    if (showSafeGrid) {
+                        val gridColor = Color.White.copy(alpha = 0.24f)
+                        val thirdW = canvasW / 3f
+                        val thirdH = canvasH / 3f
+                        drawLine(gridColor, Offset(thirdW, 0f), Offset(thirdW, canvasH), strokeWidth = 1.dp.toPx())
+                        drawLine(gridColor, Offset(thirdW * 2f, 0f), Offset(thirdW * 2f, canvasH), strokeWidth = 1.dp.toPx())
+                        drawLine(gridColor, Offset(0f, thirdH), Offset(canvasW, thirdH), strokeWidth = 1.dp.toPx())
+                        drawLine(gridColor, Offset(0f, thirdH * 2f), Offset(canvasW, thirdH * 2f), strokeWidth = 1.dp.toPx())
+                        val cx = canvasW / 2f
+                        val cy = canvasH / 2f
+                        val arm = 10.dp.toPx()
+                        drawLine(palette.accentPrimary.copy(alpha = 0.7f), Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = 1.5.dp.toPx())
+                        drawLine(palette.accentPrimary.copy(alpha = 0.7f), Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = 1.5.dp.toPx())
+                        drawRect(
+                            color = palette.accentPrimary.copy(alpha = 0.28f),
+                            topLeft = Offset(canvasW * 0.05f, canvasH * 0.05f),
+                            size = Size(canvasW * 0.90f, canvasH * 0.90f),
+                            style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f))
+                        )
+                    }
                 }
             }
         }
 
+        if (showOverlayHud) {
         // Overlay HUD Controls (Metadata, HW Pipeline Pill, Zoom Toggle/Reset, Scopes, Step Back/Forward)
         Box(
             modifier = Modifier
@@ -1177,6 +1245,7 @@ fun VideoMonitorCanvas(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -1383,6 +1452,320 @@ private fun DrawScope.computeClipBounds(
         }
         ClipType.LIGHT -> Size(canvasW, canvasH)
         else -> Size(canvasW, canvasH)
+    }
+}
+
+private fun DrawScope.drawModulatedClipLayerContent(
+    context: android.content.Context,
+    clip: ClipItem,
+    currentTimeMs: Long,
+    sourceTimeMs: Long,
+    canvasW: Float,
+    canvasH: Float,
+    clipBoundW: Float,
+    clipBoundH: Float,
+    clipBitmaps: Map<Int, ImageBitmap>,
+    activePipeline: HardwareRenderPipeline,
+    previewScale: PreviewRenderScale,
+    clipColorFilter: ColorFilter,
+    modulation: EffectClipModulation,
+    transform: TransformState,
+    textMeasurer: TextMeasurer,
+    textLayoutCache: MutableMap<String, TextLayoutResult>,
+    useProxies: Boolean = false
+) {
+    val baseOpacity = transform.opacity.coerceIn(0f, 1f)
+    if (baseOpacity <= 0.005f) return
+
+    // For non-bitmap clips (SHAPE, STICKER, TEXT), apply the effect ColorMatrix via layer Paint
+    val needsVectorColorLayer = modulation.combinedColorMatrix != null &&
+        clip.type != ClipType.VIDEO_SAMPLE &&
+        clip.type != ClipType.COLOR_BG &&
+        clip.type != ClipType.MODEL_3D
+    val vectorColorPaint = if (needsVectorColorLayer) {
+        Paint().apply {
+            colorFilter = ColorFilter.colorMatrix(ColorMatrix(modulation.combinedColorMatrix!!))
+        }
+    } else null
+    if (vectorColorPaint != null) {
+        drawContext.canvas.saveLayer(
+            Rect(-clipBoundW, -clipBoundH, clipBoundW, clipBoundH),
+            vectorColorPaint
+        )
+    }
+
+    try {
+        val hasBlur = modulation.blurPassRadiusPx > 0.6f && modulation.bloomIntensity <= 0.01f
+        val hasBloom = modulation.bloomIntensity > 0.01f
+        val hasMotion = modulation.motionBlurDistancePx > 0.6f
+        val hasRadial = modulation.radialBlurZoomStrength > 0.005f
+        val hasRgbSplit = modulation.rgbSplitPx > 0.5f
+
+        val coreAlpha = when {
+            hasBlur -> (baseOpacity * 0.34f).coerceIn(0.10f, 0.72f)
+            hasMotion || hasRadial -> (baseOpacity * 0.64f).coerceIn(0.20f, 0.90f)
+            else -> baseOpacity
+        }
+
+        // 1. Core clip pass
+        drawClipLayerContent(
+            context = context,
+            clip = clip,
+            currentTimeMs = currentTimeMs,
+            sourceTimeMs = sourceTimeMs,
+            canvasW = canvasW,
+            canvasH = canvasH,
+            clipBitmaps = clipBitmaps,
+            activePipeline = activePipeline,
+            previewScale = previewScale,
+            clipColorFilter = clipColorFilter,
+            transform = transform.copy(opacity = coreAlpha),
+            textMeasurer = textMeasurer,
+            textLayoutCache = textLayoutCache,
+            useProxies = useProxies
+        )
+
+        // 2. Real Optical Multi-Tap Blur (Gaussian / Frosted Glass / Tilt-Shift)
+        if (hasBlur) {
+            val tapAlphaOuter = (baseOpacity * 0.135f).coerceIn(0.03f, 0.24f)
+            val tapAlphaInner = (baseOpacity * 0.115f).coerceIn(0.03f, 0.20f)
+            val rOuter = modulation.blurPassRadiusPx
+            val rInner = rOuter * 0.50f
+            for (k in 0 until 8) {
+                val ang = k * (PI / 4.0)
+                val ox = (cos(ang) * rOuter).toFloat()
+                val oy = (sin(ang) * rOuter).toFloat()
+                translate(left = ox, top = oy) {
+                    drawClipLayerContent(
+                        context = context,
+                        clip = clip,
+                        currentTimeMs = currentTimeMs,
+                        sourceTimeMs = sourceTimeMs,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        clipBitmaps = clipBitmaps,
+                        activePipeline = activePipeline,
+                        previewScale = previewScale,
+                        clipColorFilter = clipColorFilter,
+                        transform = transform.copy(opacity = tapAlphaOuter),
+                        textMeasurer = textMeasurer,
+                        textLayoutCache = textLayoutCache,
+                        useProxies = useProxies
+                    )
+                }
+            }
+            for (k in 0 until 4) {
+                val ang = (k * (PI / 2.0)) + (PI / 4.0)
+                val ox = (cos(ang) * rInner).toFloat()
+                val oy = (sin(ang) * rInner).toFloat()
+                translate(left = ox, top = oy) {
+                    drawClipLayerContent(
+                        context = context,
+                        clip = clip,
+                        currentTimeMs = currentTimeMs,
+                        sourceTimeMs = sourceTimeMs,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        clipBitmaps = clipBitmaps,
+                        activePipeline = activePipeline,
+                        previewScale = previewScale,
+                        clipColorFilter = clipColorFilter,
+                        transform = transform.copy(opacity = tapAlphaInner),
+                        textMeasurer = textMeasurer,
+                        textLayoutCache = textLayoutCache,
+                        useProxies = useProxies
+                    )
+                }
+            }
+        }
+
+        // 3. Real Optical Bloom / Glow / Orton Diffusion (Screen blend over diffused taps)
+        if (hasBloom) {
+            val bloomPaint = Paint().apply {
+                blendMode = BlendMode.Screen
+            }
+            drawContext.canvas.saveLayer(
+                Rect(-clipBoundW, -clipBoundH, clipBoundW, clipBoundH),
+                bloomPaint
+            )
+            try {
+                val tapAlpha = (baseOpacity * modulation.bloomIntensity * 0.16f).coerceIn(0.03f, 0.28f)
+                val rBloom = modulation.blurPassRadiusPx.coerceAtLeast(3f)
+                for (k in 0 until 6) {
+                    val ang = k * (PI / 3.0)
+                    translate(
+                        left = (cos(ang) * rBloom).toFloat(),
+                        top = (sin(ang) * rBloom).toFloat()
+                    ) {
+                        drawClipLayerContent(
+                            context = context,
+                            clip = clip,
+                            currentTimeMs = currentTimeMs,
+                            sourceTimeMs = sourceTimeMs,
+                            canvasW = canvasW,
+                            canvasH = canvasH,
+                            clipBitmaps = clipBitmaps,
+                            activePipeline = activePipeline,
+                            previewScale = previewScale,
+                            clipColorFilter = clipColorFilter,
+                            transform = transform.copy(opacity = tapAlpha),
+                            textMeasurer = textMeasurer,
+                            textLayoutCache = textLayoutCache,
+                            useProxies = useProxies
+                        )
+                    }
+                }
+            } finally {
+                drawContext.canvas.restore()
+            }
+        }
+
+        // 4. Directional Motion Blur clip smear passes
+        if (hasMotion) {
+            val dirX = cos(modulation.motionBlurAngleRad)
+            val dirY = sin(modulation.motionBlurAngleRad)
+            val weights = floatArrayOf(-1.0f, -0.5f, 0.5f, 1.0f)
+            val ghostAlpha = (baseOpacity * 0.22f).coerceIn(0.04f, 0.42f)
+            for (w in weights) {
+                translate(
+                    left = dirX * modulation.motionBlurDistancePx * w,
+                    top = dirY * modulation.motionBlurDistancePx * w
+                ) {
+                    drawClipLayerContent(
+                        context = context,
+                        clip = clip,
+                        currentTimeMs = currentTimeMs,
+                        sourceTimeMs = sourceTimeMs,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        clipBitmaps = clipBitmaps,
+                        activePipeline = activePipeline,
+                        previewScale = previewScale,
+                        clipColorFilter = clipColorFilter,
+                        transform = transform.copy(opacity = ghostAlpha),
+                        textMeasurer = textMeasurer,
+                        textLayoutCache = textLayoutCache,
+                        useProxies = useProxies
+                    )
+                }
+            }
+        }
+
+        // 5. Radial Zoom Blur passes
+        if (hasRadial) {
+            val strength = modulation.radialBlurZoomStrength
+            for (step in 1..3) {
+                val s = 1f + step * strength
+                val alphaStep = (baseOpacity * (0.26f / step)).coerceIn(0.04f, 0.40f)
+                scale(scaleX = s, scaleY = s) {
+                    drawClipLayerContent(
+                        context = context,
+                        clip = clip,
+                        currentTimeMs = currentTimeMs,
+                        sourceTimeMs = sourceTimeMs,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        clipBitmaps = clipBitmaps,
+                        activePipeline = activePipeline,
+                        previewScale = previewScale,
+                        clipColorFilter = clipColorFilter,
+                        transform = transform.copy(opacity = alphaStep),
+                        textMeasurer = textMeasurer,
+                        textLayoutCache = textLayoutCache,
+                        useProxies = useProxies
+                    )
+                }
+            }
+        }
+
+        // 6. Real Chromatic Aberration / RGB Channel-Split Dispersion Passes
+        if (hasRgbSplit) {
+            val dx = cos(modulation.rgbSplitAngleRad) * modulation.rgbSplitPx
+            val dy = sin(modulation.rgbSplitAngleRad) * modulation.rgbSplitPx * 0.45f
+            val channelAlpha = (baseOpacity * 0.48f).coerceIn(0.12f, 0.65f)
+            val redFilter = ColorFilter.colorMatrix(ColorMatrix(EffectCompositor.createChannelIsolationMatrix(1f, 0.08f, 0.08f)))
+            val cyanFilter = ColorFilter.colorMatrix(ColorMatrix(EffectCompositor.createChannelIsolationMatrix(0.08f, 0.88f, 1f)))
+
+            val screenPaint = Paint().apply { blendMode = BlendMode.Screen }
+            drawContext.canvas.saveLayer(
+                Rect(-clipBoundW, -clipBoundH, clipBoundW, clipBoundH),
+                screenPaint
+            )
+            try {
+                translate(left = -dx, top = -dy) {
+                    drawClipLayerContent(
+                        context = context,
+                        clip = clip,
+                        currentTimeMs = currentTimeMs,
+                        sourceTimeMs = sourceTimeMs,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        clipBitmaps = clipBitmaps,
+                        activePipeline = activePipeline,
+                        previewScale = previewScale,
+                        clipColorFilter = redFilter,
+                        transform = transform.copy(opacity = channelAlpha),
+                        textMeasurer = textMeasurer,
+                        textLayoutCache = textLayoutCache,
+                        useProxies = useProxies
+                    )
+                }
+                translate(left = dx, top = dy) {
+                    drawClipLayerContent(
+                        context = context,
+                        clip = clip,
+                        currentTimeMs = currentTimeMs,
+                        sourceTimeMs = sourceTimeMs,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        clipBitmaps = clipBitmaps,
+                        activePipeline = activePipeline,
+                        previewScale = previewScale,
+                        clipColorFilter = cyanFilter,
+                        transform = transform.copy(opacity = channelAlpha),
+                        textMeasurer = textMeasurer,
+                        textLayoutCache = textLayoutCache,
+                        useProxies = useProxies
+                    )
+                }
+            } finally {
+                drawContext.canvas.restore()
+            }
+        }
+
+        // 7. Horizontal Glitch & VHS Tear Bands (physically shifting horizontal slices of clip)
+        if (modulation.glitchSlices.isNotEmpty()) {
+            for (slice in modulation.glitchSlices) {
+                val topY = -clipBoundH / 2f + slice.topFraction * clipBoundH
+                val botY = -clipBoundH / 2f + slice.bottomFraction * clipBoundH
+                if (botY > topY + 1f) {
+                    clipRect(-clipBoundW / 2f, topY, clipBoundW / 2f, botY) {
+                        translate(left = slice.shiftPx, top = 0f) {
+                            drawClipLayerContent(
+                                context = context,
+                                clip = clip,
+                                currentTimeMs = currentTimeMs,
+                                sourceTimeMs = sourceTimeMs,
+                                canvasW = canvasW,
+                                canvasH = canvasH,
+                                clipBitmaps = clipBitmaps,
+                                activePipeline = activePipeline,
+                                previewScale = previewScale,
+                                clipColorFilter = clipColorFilter,
+                                transform = transform.copy(opacity = baseOpacity),
+                                textMeasurer = textMeasurer,
+                                textLayoutCache = textLayoutCache,
+                                useProxies = useProxies
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    } finally {
+        if (vectorColorPaint != null) {
+            drawContext.canvas.restore()
+        }
     }
 }
 

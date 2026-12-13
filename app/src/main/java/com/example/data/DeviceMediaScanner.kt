@@ -140,7 +140,7 @@ object DeviceMediaScanner {
                     val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
                     val bucketCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
                     var count = 0
-                    while (cursor.moveToNext() && count < 60) {
+                    while (cursor.moveToNext() && count < 150) {
                         val mediaId = cursor.getLong(idCol)
                         val title = cursor.getString(nameCol) ?: "Device Video"
                         val duration = cursor.getLong(durCol).coerceAtLeast(3000L)
@@ -191,7 +191,7 @@ object DeviceMediaScanner {
                     val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
                     val bucketCol = cursor.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
                     var count = 0
-                    while (cursor.moveToNext() && count < 60) {
+                    while (cursor.moveToNext() && count < 150) {
                         val mediaId = cursor.getLong(idCol)
                         val title = cursor.getString(nameCol) ?: "Device Photo"
                         val mime = cursor.getString(mimeCol) ?: "image/jpeg"
@@ -286,14 +286,14 @@ object DeviceMediaScanner {
                     val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                     val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                     var count = 0
-                    while (cursor.moveToNext() && count < 60) {
+                    while (cursor.moveToNext() && count < 150) {
                         val audioId = cursor.getLong(idCol)
                         val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
                             ?: cursor.getString(nameCol)
                             ?: "Device Audio"
                         val artist = cursor.getString(artistCol)
                             ?.takeIf { it.isNotBlank() && it != "<unknown>" }
-                            ?: "Audios"
+                            ?: "Device Audio"
                         val duration = cursor.getLong(durCol).coerceAtLeast(3000L)
                         val uriStr = ContentUris.withAppendedId(
                             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -310,7 +310,7 @@ object DeviceMediaScanner {
                                     accentColorHex = AUDIO_CARD_COLORS[abs(title.hashCode()) % AUDIO_CARD_COLORS.size],
                                     isDeviceFile = true,
                                     waveformSamples = defaultWaveForTitle(title),
-                                    folderName = "Audios"
+                                    folderName = "Device Audio"
                                 )
                             )
                             count++
@@ -506,7 +506,17 @@ object DeviceMediaScanner {
         val durableUris = uris.map { uri -> materializeUriToAppStorage(context, uri) }
         persistPickedMediaUris(context, durableUris, commitSync = true)
         durableUris.mapNotNull { durableUri ->
-            buildMediaItemFromUri(context, durableUri)
+            val built = buildMediaItemFromUri(context, durableUri)
+            if (built != null) {
+                exportUriToScopedMediaStore(
+                    context = context,
+                    sourceUri = durableUri,
+                    displayName = built.title,
+                    mimeType = built.mimeType,
+                    kind = if (built.isVideo) "video" else "image"
+                )
+            }
+            built
         }
     }
 
@@ -518,7 +528,98 @@ object DeviceMediaScanner {
         val durableUris = uris.map { uri -> materializeUriToAppStorage(context, uri, categoryHint = "audio") }
         persistPickedAudioUris(context, durableUris, commitSync = true)
         durableUris.mapNotNull { durableUri ->
-            buildAudioItemFromUri(context, durableUri)
+            val built = buildAudioItemFromUri(context, durableUri)
+            if (built != null) {
+                val ext = durableUri.toString().substringAfterLast('.', "m4a").lowercase(Locale.US)
+                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "audio/mp4"
+                exportUriToScopedMediaStore(
+                    context = context,
+                    sourceUri = durableUri,
+                    displayName = built.title,
+                    mimeType = mime,
+                    kind = "audio"
+                )
+            }
+            built
+        }
+    }
+
+    fun registerExternalFileInStudioLibrary(
+        context: Context,
+        file: File,
+        mimeType: String,
+        title: String? = null
+    ): Uri {
+        val localUri = Uri.fromFile(file)
+        val kind = when {
+            mimeType.startsWith("audio/") -> "audio"
+            mimeType.startsWith("image/") -> "image"
+            else -> "video"
+        }
+        val cleanTitle = title?.takeIf { it.isNotBlank() } ?: file.name
+        if (kind == "audio") {
+            persistPickedAudioUris(context, listOf(localUri), commitSync = true)
+        } else {
+            persistPickedMediaUris(context, listOf(localUri), commitSync = true)
+        }
+        exportUriToScopedMediaStore(
+            context = context,
+            sourceUri = localUri,
+            displayName = cleanTitle,
+            mimeType = mimeType,
+            kind = kind
+        )
+        return localUri
+    }
+
+    private fun exportUriToScopedMediaStore(
+        context: Context,
+        sourceUri: Uri,
+        displayName: String,
+        mimeType: String,
+        kind: String
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val appCtx = context.applicationContext ?: context
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val exportedSet = HashSet(prefs.getStringSet("exported_ms_keys", emptySet()).orEmpty())
+        val dedupeKey = "${kind}_${sourceUri}"
+        if (dedupeKey in exportedSet) return
+
+        runCatching {
+            val collection = when (kind) {
+                "audio" -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                "image" -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                else -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
+            val relPath = when (kind) {
+                "audio" -> "${Environment.DIRECTORY_MUSIC}/NovaCut"
+                "image" -> "${Environment.DIRECTORY_PICTURES}/NovaCut"
+                else -> "${Environment.DIRECTORY_MOVIES}/NovaCut"
+            }
+            val safeName = displayName
+                .replace(Regex("[^a-zA-Z0-9._\\- ]"), "_")
+                .trim()
+                .ifBlank { "novacut_${System.currentTimeMillis()}" }
+            val values = android.content.ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = appCtx.contentResolver
+            val inserted = resolver.insert(collection, values) ?: return
+            openInputStreamForUri(appCtx, sourceUri)?.use { input ->
+                resolver.openOutputStream(inserted)?.use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                }
+            }
+            val publish = android.content.ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            resolver.update(inserted, publish, null, null)
+            exportedSet.add(dedupeKey)
+            prefs.edit().putStringSet("exported_ms_keys", exportedSet).apply()
         }
     }
 

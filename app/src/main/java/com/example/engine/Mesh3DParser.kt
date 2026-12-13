@@ -315,6 +315,62 @@ object Mesh3DParser {
             Primitive3DShape.SPHERE -> buildSphereMesh()
             Primitive3DShape.CYLINDER -> buildCylinderMesh(0.58f, 0.45f + extrusionDepth * 0.6f)
             Primitive3DShape.TORUS -> buildTorusMesh()
+            Primitive3DShape.CONE -> {
+                val verts = ArrayList<Vec3>()
+                val faces = ArrayList<Face3D>()
+                appendConePart(verts, faces, 0f, 0.10f, 0f, 0.65f, 0.88f + extrusionDepth * 0.35f, 20)
+                normalizeMesh(Mesh3DData(verts, faces, "3D Cone"))
+            }
+            Primitive3DShape.CAPSULE -> {
+                val verts = ArrayList<Vec3>()
+                val faces = ArrayList<Face3D>()
+                appendCylinderPart(verts, faces, 0f, 0f, 0f, 0.38f, 0.38f + extrusionDepth * 0.3f, 16)
+                val sphereTop = buildSphereMesh(6, 14)
+                val topBase = verts.size
+                verts.addAll(sphereTop.vertices.map { Vec3(it.x * 0.51f, it.y * 0.51f - (0.38f + extrusionDepth * 0.3f), it.z * 0.51f) })
+                faces.addAll(sphereTop.faces.map { Face3D(it.i0 + topBase, it.i1 + topBase, it.i2 + topBase) })
+                val botBase = verts.size
+                verts.addAll(sphereTop.vertices.map { Vec3(it.x * 0.51f, it.y * 0.51f + (0.38f + extrusionDepth * 0.3f), it.z * 0.51f) })
+                faces.addAll(sphereTop.faces.map { Face3D(it.i0 + botBase, it.i1 + botBase, it.i2 + botBase) })
+                normalizeMesh(Mesh3DData(verts, faces, "3D Capsule"))
+            }
+            Primitive3DShape.HEX_PRISM -> {
+                buildCylinderMesh(0.62f, 0.44f + extrusionDepth * 0.55f, segs = 6).copy(name = "3D Hex Prism")
+            }
+            Primitive3DShape.STAR_3D -> buildStarMesh(extrusionDepth)
+            Primitive3DShape.HEART_PRISM -> {
+                val verts = ArrayList<Vec3>()
+                val faces = ArrayList<Face3D>()
+                val hz = (0.12f + extrusionDepth * 0.25f).coerceIn(0.08f, 0.42f)
+                appendCylinderPart(verts, faces, -0.25f, -0.18f, 0f, 0.28f, hz, 12)
+                appendCylinderPart(verts, faces, 0.25f, -0.18f, 0f, 0.28f, hz, 12)
+                appendConePart(verts, faces, 0f, 0.36f, 0f, 0.50f, -0.52f, 12)
+                normalizeMesh(Mesh3DData(verts, faces, "3D Heart Prism"))
+            }
+            Primitive3DShape.TUBE_RING -> buildTorusMesh(22, 8).let {
+                normalizeMesh(Mesh3DData(it.vertices.map { v -> Vec3(v.x, v.y * (1.2f + extrusionDepth), v.z) }, it.faces, "3D Hollow Ring"))
+            }
+            Primitive3DShape.WEDGE -> buildWedgeMesh(extrusionDepth)
+            Primitive3DShape.ARCH_BRIDGE -> {
+                val verts = ArrayList<Vec3>()
+                val faces = ArrayList<Face3D>()
+                val hz = (0.14f + extrusionDepth * 0.25f).coerceIn(0.10f, 0.45f)
+                appendBoxAt(verts, faces, -0.48f, 0.15f, 0f, 0.18f, 0.52f, hz)
+                appendBoxAt(verts, faces, 0.48f, 0.15f, 0f, 0.18f, 0.52f, hz)
+                for (s in -5..5) {
+                    val a = s * 0.22f
+                    appendBoxAt(verts, faces, sin(a) * 0.48f, -cos(a) * 0.44f + 0.08f, 0f, 0.12f, 0.10f, hz)
+                }
+                normalizeMesh(Mesh3DData(verts, faces, "3D Arch"))
+            }
+            Primitive3DShape.CROSS_PLUS -> {
+                val verts = ArrayList<Vec3>()
+                val faces = ArrayList<Face3D>()
+                val hz = (0.14f + extrusionDepth * 0.30f).coerceIn(0.10f, 0.50f)
+                appendBoxAt(verts, faces, 0f, 0f, 0f, 0.22f, 0.72f, hz)
+                appendBoxAt(verts, faces, 0f, 0f, 0f, 0.72f, 0.22f, hz)
+                normalizeMesh(Mesh3DData(verts, faces, "3D Cross"))
+            }
         }
     }
 
@@ -434,6 +490,104 @@ object Mesh3DParser {
                     val a = i * (2f * PI.toFloat() / ringSegs)
                     appendBox(verts, faces, cos(a) * 0.78f, sin(a) * 0.18f, 0.10f, 0.03f, 0.10f)
                 }
+            }
+            Library3DModel.CINE_CAMERA -> {
+                // Camera body + dual film reels + matte box lens + top handle
+                appendBoxAt(verts, faces, -0.05f, 0.05f, 0f, 0.38f, 0.24f, 0.22f)
+                appendCylinderPart(verts, faces, 0.48f, 0.05f, 0f, 0.16f, 0.20f, 14)
+                appendBoxAt(verts, faces, 0.66f, 0.05f, 0f, 0.08f, 0.22f, 0.22f)
+                appendCylinderPart(verts, faces, -0.22f, -0.34f, 0f, 0.18f, 0.08f, 14)
+                appendCylinderPart(verts, faces, 0.14f, -0.34f, 0f, 0.18f, 0.08f, 14)
+                appendBoxAt(verts, faces, -0.04f, -0.22f, 0f, 0.24f, 0.04f, 0.06f)
+            }
+            Library3DModel.SPEAKER_STUDIO -> {
+                // Studio monitor cabinet + recessed woofer ring + tweeter dome
+                appendBoxAt(verts, faces, 0f, 0f, 0f, 0.42f, 0.62f, 0.34f)
+                appendCylinderPart(verts, faces, 0f, 0.16f, 0.35f, 0.26f, 0.05f, 16)
+                appendCylinderPart(verts, faces, 0f, -0.32f, 0.35f, 0.13f, 0.04f, 12)
+                appendBoxAt(verts, faces, 0f, 0.48f, 0.35f, 0.24f, 0.04f, 0.02f)
+            }
+            Library3DModel.CLAPPERBOARD -> {
+                // Classic director slate board + hinged angled clapper bar
+                val hz = (0.04f + extrusionDepth * 0.08f).coerceIn(0.03f, 0.18f)
+                appendBoxAt(verts, faces, 0f, 0.12f, 0f, 0.62f, 0.44f, hz)
+                for (i in -2..2) {
+                    appendBoxAt(verts, faces, i * 0.22f, -0.38f, 0f, 0.09f, 0.08f, hz * 1.15f)
+                }
+                appendBoxAt(verts, faces, -0.10f, -0.54f, 0f, 0.54f, 0.06f, hz * 1.15f)
+            }
+            Library3DModel.QUADCOPTER_DRONE -> {
+                // Central core + 4 diagonal arms + 4 rotor discs + gimbal cam
+                appendBoxAt(verts, faces, 0f, 0.04f, 0f, 0.22f, 0.10f, 0.28f)
+                appendBoxAt(verts, faces, 0f, 0.18f, 0.14f, 0.10f, 0.09f, 0.10f)
+                val corners = listOf(-0.48f to -0.48f, 0.48f to -0.48f, -0.48f to 0.48f, 0.48f to 0.48f)
+                for ((ax, az) in corners) {
+                    appendBoxAt(verts, faces, ax * 0.55f, 0.03f, az * 0.55f, 0.18f, 0.03f, 0.04f)
+                    appendCylinderPart(verts, faces, ax, -0.02f, az, 0.20f, 0.02f, 12)
+                    appendCylinderPart(verts, faces, ax, 0.04f, az, 0.06f, 0.07f, 8)
+                }
+            }
+            Library3DModel.CYBER_HELMET -> {
+                // Armored visor shell + jaw guard + crest fin
+                val sphere = buildSphereMesh(8, 12)
+                verts.addAll(sphere.vertices.map { Vec3(it.x * 0.68f, it.y * 0.72f, it.z * 0.76f) })
+                faces.addAll(sphere.faces)
+                appendBoxAt(verts, faces, 0f, -0.06f, 0.48f, 0.40f, 0.12f, 0.14f)
+                appendBoxAt(verts, faces, 0f, 0.26f, 0.36f, 0.34f, 0.16f, 0.20f)
+                appendBoxAt(verts, faces, 0f, -0.42f, 0f, 0.06f, 0.20f, 0.44f)
+            }
+            Library3DModel.SPACESHIP_FIGHTER -> {
+                // Needle fuselage + swept wings + twin tail stabilizers + engines
+                appendConePart(verts, faces, 0f, 0f, -0.45f, 0.18f, 0.55f, 10)
+                appendBoxAt(verts, faces, 0f, 0f, 0.12f, 0.20f, 0.12f, 0.46f)
+                appendBoxAt(verts, faces, -0.52f, 0.04f, 0.18f, 0.38f, 0.03f, 0.22f)
+                appendBoxAt(verts, faces, 0.52f, 0.04f, 0.18f, 0.38f, 0.03f, 0.22f)
+                appendCylinderPart(verts, faces, -0.22f, 0.04f, 0.54f, 0.09f, 0.14f, 10)
+                appendCylinderPart(verts, faces, 0.22f, 0.04f, 0.54f, 0.09f, 0.14f, 10)
+            }
+            Library3DModel.SPORTS_CAR -> {
+                // Low-slung chassis + cabin canopy + rear spoiler + 4 wheels
+                appendBoxAt(verts, faces, 0f, 0.12f, 0f, 0.38f, 0.13f, 0.78f)
+                appendBoxAt(verts, faces, 0f, -0.06f, 0.06f, 0.30f, 0.11f, 0.38f)
+                appendBoxAt(verts, faces, 0f, -0.10f, 0.68f, 0.38f, 0.03f, 0.10f)
+                val wheels = listOf(-0.40f to -0.44f, 0.40f to -0.44f, -0.40f to 0.44f, 0.40f to 0.44f)
+                for ((wx, wz) in wheels) {
+                    appendCylinderPart(verts, faces, wx, 0.24f, wz, 0.15f, 0.07f, 12)
+                }
+            }
+            Library3DModel.DIAMOND_RING -> {
+                // Band ring + bezel crown + brilliant-cut diamond pyramid on top
+                val torus = buildTorusMesh(20, 8)
+                verts.addAll(torus.vertices.map { Vec3(it.x * 0.72f, it.y * 0.72f + 0.14f, it.z * 0.72f) })
+                faces.addAll(torus.faces)
+                val gem = buildOctahedronMesh()
+                val base = verts.size
+                verts.addAll(gem.vertices.map { Vec3(it.x * 0.40f, it.y * 0.36f - 0.56f, it.z * 0.40f) })
+                faces.addAll(gem.faces.map { Face3D(it.i0 + base, it.i1 + base, it.i2 + base) })
+            }
+            Library3DModel.DNA_HELIX -> {
+                // Twin spiraling spheres + horizontal base-pair rungs
+                val sphere = buildSphereMesh(5, 8)
+                for (step in -5..5) {
+                    val ang = step * 0.55f
+                    val yy = step * 0.13f
+                    val x1 = cos(ang) * 0.42f
+                    val z1 = sin(ang) * 0.42f
+                    val b1 = verts.size
+                    verts.addAll(sphere.vertices.map { Vec3(it.x * 0.14f + x1, it.y * 0.14f + yy, it.z * 0.14f + z1) })
+                    faces.addAll(sphere.faces.map { Face3D(it.i0 + b1, it.i1 + b1, it.i2 + b1) })
+                    val b2 = verts.size
+                    verts.addAll(sphere.vertices.map { Vec3(it.x * 0.14f - x1, it.y * 0.14f + yy, it.z * 0.14f - z1) })
+                    faces.addAll(sphere.faces.map { Face3D(it.i0 + b2, it.i1 + b2, it.i2 + b2) })
+                    appendBoxAt(verts, faces, 0f, yy, 0f, abs(x1).coerceAtLeast(0.06f), 0.03f, abs(z1).coerceAtLeast(0.06f))
+                }
+            }
+            Library3DModel.HOURGLASS -> {
+                // Upper + lower cones meeting at waist + top & bottom frame caps
+                appendConePart(verts, faces, 0f, 0.10f, 0f, 0.42f, 0.46f, 14)
+                appendConePart(verts, faces, 0f, -0.10f, 0f, 0.42f, -0.46f, 14)
+                appendCylinderPart(verts, faces, 0f, -0.56f, 0f, 0.48f, 0.06f, 14)
+                appendCylinderPart(verts, faces, 0f, 0.56f, 0f, 0.48f, 0.06f, 14)
             }
         }
         return normalizeMesh(Mesh3DData(verts, faces, model.displayName))
@@ -707,24 +861,76 @@ object Mesh3DParser {
         return normalizeMesh(Mesh3DData(verts, faces, "3D Text: $rawUpper"))
     }
 
-    private fun appendBox(
+    private fun buildStarMesh(extrusionDepth: Float): Mesh3DData {
+        val verts = ArrayList<Vec3>()
+        val faces = ArrayList<Face3D>()
+        val hz = (0.12f + extrusionDepth * 0.28f).coerceIn(0.08f, 0.48f)
+        val pts = 10
+        val outerR = 0.82f
+        val innerR = 0.36f
+        val frontCenter = 0
+        val backCenter = 1
+        verts.add(Vec3(0f, 0f, hz * 1.15f))
+        verts.add(Vec3(0f, 0f, -hz * 1.15f))
+        val ringStart = 2
+        for (i in 0..pts) {
+            val a = -PI.toFloat() * 0.5f + i * (2f * PI.toFloat() / pts)
+            val r = if (i % 2 == 0) outerR else innerR
+            val x = cos(a) * r
+            val y = sin(a) * r
+            verts.add(Vec3(x, y, hz * 0.45f))
+            verts.add(Vec3(x, y, -hz * 0.45f))
+        }
+        for (i in 0 until pts) {
+            val f0 = ringStart + i * 2
+            val b0 = f0 + 1
+            val f1 = f0 + 2
+            val b1 = f0 + 3
+            faces.add(Face3D(frontCenter, f0, f1, 1.0f))
+            faces.add(Face3D(backCenter, b1, b0, 0.88f))
+            faces.add(Face3D(f0, b0, b1, 0.92f))
+            faces.add(Face3D(f0, b1, f1, 0.92f))
+        }
+        return normalizeMesh(Mesh3DData(verts, faces, "3D Star"))
+    }
+
+    private fun buildWedgeMesh(extrusionDepth: Float): Mesh3DData {
+        val hx = 0.72f
+        val hy = 0.56f
+        val hz = (0.35f + extrusionDepth * 0.55f).coerceIn(0.22f, 0.9f)
+        val v = listOf(
+            Vec3(-hx, hy, hz), Vec3(hx, hy, hz), Vec3(-hx, -hy, hz),
+            Vec3(-hx, hy, -hz), Vec3(hx, hy, -hz), Vec3(-hx, -hy, -hz)
+        )
+        val f = listOf(
+            Face3D(0, 1, 2),
+            Face3D(4, 3, 5),
+            Face3D(0, 2, 5), Face3D(0, 5, 3),
+            Face3D(2, 1, 4), Face3D(2, 4, 5),
+            Face3D(0, 3, 4), Face3D(0, 4, 1)
+        )
+        return normalizeMesh(Mesh3DData(v, f, "3D Ramp Wedge"))
+    }
+
+    private fun appendBoxAt(
         verts: MutableList<Vec3>,
         faces: MutableList<Face3D>,
         cx: Float,
         cy: Float,
+        cz: Float,
         hx: Float,
         hy: Float,
         hz: Float
     ) {
         val base = verts.size
-        verts.add(Vec3(cx - hx, cy - hy, hz))
-        verts.add(Vec3(cx + hx, cy - hy, hz))
-        verts.add(Vec3(cx + hx, cy + hy, hz))
-        verts.add(Vec3(cx - hx, cy + hy, hz))
-        verts.add(Vec3(cx - hx, cy - hy, -hz))
-        verts.add(Vec3(cx + hx, cy - hy, -hz))
-        verts.add(Vec3(cx + hx, cy + hy, -hz))
-        verts.add(Vec3(cx - hx, cy + hy, -hz))
+        verts.add(Vec3(cx - hx, cy - hy, cz + hz))
+        verts.add(Vec3(cx + hx, cy - hy, cz + hz))
+        verts.add(Vec3(cx + hx, cy + hy, cz + hz))
+        verts.add(Vec3(cx - hx, cy + hy, cz + hz))
+        verts.add(Vec3(cx - hx, cy - hy, cz - hz))
+        verts.add(Vec3(cx + hx, cy - hy, cz - hz))
+        verts.add(Vec3(cx + hx, cy + hy, cz - hz))
+        verts.add(Vec3(cx - hx, cy + hy, cz - hz))
         val quads = arrayOf(
             intArrayOf(0, 1, 2, 3),
             intArrayOf(5, 4, 7, 6),
@@ -738,6 +944,18 @@ object Mesh3DParser {
             faces.add(Face3D(base + q[0], base + q[1], base + q[2]))
             faces.add(Face3D(base + q[0], base + q[2], base + q[3]))
         }
+    }
+
+    private fun appendBox(
+        verts: MutableList<Vec3>,
+        faces: MutableList<Face3D>,
+        cx: Float,
+        cy: Float,
+        hx: Float,
+        hy: Float,
+        hz: Float
+    ) {
+        appendBoxAt(verts, faces, cx, cy, 0f, hx, hy, hz)
     }
 
     private val GLYPH_3X5: Map<Char, IntArray> = mapOf(

@@ -110,7 +110,7 @@ service cloud.firestore {
              (data.sourceKind == 'url' || data.sourceKind == 'firestore_chunks') &&
              data.chunkCount is int &&
              data.chunkCount >= 0 &&
-             data.chunkCount <= 50 &&
+             data.chunkCount <= 120 &&
              data.fileSizeBytes is int &&
              data.fileSizeBytes >= 0 &&
              data.fileSizeBytes <= 524288000 &&
@@ -134,10 +134,10 @@ service cloud.firestore {
     function isValidVideoLibraryChunk(data) {
       return data.index is int &&
              data.index >= 0 &&
-             data.index <= 50 &&
+             data.index <= 120 &&
              data.dataBase64 is string &&
              data.dataBase64.size() >= 1 &&
-             data.dataBase64.size() <= 600000 &&
+             data.dataBase64.size() <= 700000 &&
              data.uploadedByUid is string &&
              data.uploadedByUid.size() >= 1 &&
              data.uploadedByUid.size() <= 128 &&

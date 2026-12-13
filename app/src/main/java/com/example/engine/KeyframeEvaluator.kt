@@ -286,6 +286,8 @@ object KeyframeEvaluator {
             positionZ = posZ,
             scaleX = scaleX,
             scaleY = scaleY,
+            flipX = clip.baseTransform.flipX,
+            flipY = clip.baseTransform.flipY,
             rotation = rot,
             skewX = skewX,
             skewY = skewY,
@@ -297,8 +299,8 @@ object KeyframeEvaluator {
 
     fun perspectiveScaleForZ(positionZ: Float): Float {
         if (abs(positionZ) < 0.01f) return 1f
-        val norm = (positionZ / 900f).coerceIn(-0.85f, 0.72f)
-        return (1f / (1f - norm)).coerceIn(0.25f, 4.0f)
+        val norm = (positionZ / 900f).coerceIn(-0.96f, 0.96f)
+        return (1f / (1f - norm)).coerceIn(0.05f, 25.0f)
     }
 
     fun evaluateModel3D(clip: ClipItem, currentTimeMs: Long): Model3DConfig? {
@@ -314,9 +316,9 @@ object KeyframeEvaluator {
             rotationX = rx,
             rotationY = ry,
             rotationZ = rz,
-            depthZ = dz.coerceIn(AnimatableProperty.DEPTH_Z_3D.minVal, AnimatableProperty.DEPTH_Z_3D.maxVal),
-            extrusionDepth = ext.coerceIn(AnimatableProperty.EXTRUSION_3D.minVal, AnimatableProperty.EXTRUSION_3D.maxVal),
-            fovDegrees = fov.coerceIn(AnimatableProperty.FOV_3D.minVal, AnimatableProperty.FOV_3D.maxVal)
+            depthZ = AnimatableProperty.DEPTH_Z_3D.sanitizeValue(dz),
+            extrusionDepth = AnimatableProperty.EXTRUSION_3D.sanitizeValue(ext),
+            fovDegrees = AnimatableProperty.FOV_3D.sanitizeValue(fov)
         )
     }
 
@@ -406,8 +408,10 @@ object KeyframeEvaluator {
             positionX = x,
             positionY = y,
             positionZ = z,
-            scaleX = scaleX.coerceIn(0.05f, 12f),
-            scaleY = scaleY.coerceIn(0.05f, 12f),
+            scaleX = scaleX.coerceAtLeast(0.001f),
+            scaleY = scaleY.coerceAtLeast(0.001f),
+            flipX = local.flipX,
+            flipY = local.flipY,
             rotation = rotation,
             skewX = local.skewX,
             skewY = local.skewY,

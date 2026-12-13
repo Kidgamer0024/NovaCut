@@ -27,6 +27,12 @@ enum class VideoLibraryCategory(val label: String) {
     }
 }
 
+enum class LibraryMediaKind(val label: String) {
+    VIDEO("Video"),
+    PHOTO("Photo"),
+    AUDIO("Audio")
+}
+
 @Keep
 @IgnoreExtraProperties
 data class VideoLibraryClip(
@@ -45,6 +51,13 @@ data class VideoLibraryClip(
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 ) {
+    val mediaKind: LibraryMediaKind
+        get() = when {
+            mimeType.startsWith("image/", ignoreCase = true) -> LibraryMediaKind.PHOTO
+            mimeType.startsWith("audio/", ignoreCase = true) -> LibraryMediaKind.AUDIO
+            else -> LibraryMediaKind.VIDEO
+        }
+
     fun toCreateMap(ownerUid: String): Map<String, Any> {
         val safeTitle = title.trim().ifBlank { "Untitled Clip" }.take(120)
         val safeDescription = description.trim().take(500)
@@ -79,7 +92,7 @@ data class VideoLibraryClip(
         const val SOURCE_KIND_URL = "url"
         const val SOURCE_KIND_FIRESTORE_CHUNKS = "firestore_chunks"
         const val VISIBILITY_PUBLIC = "public"
-        const val MAX_CHUNK_COUNT = 50L
+        const val MAX_CHUNK_COUNT = 120L
         const val MAX_FILE_SIZE_BYTES = 524_288_000L
         const val MAX_DURATION_MS = 3_600_000L
 

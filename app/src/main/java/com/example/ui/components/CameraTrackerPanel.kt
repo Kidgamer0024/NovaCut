@@ -119,7 +119,7 @@ fun CameraTrackerPanel(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .background(palette.darkBg)
+            .background(Color.Transparent)
             .padding(10.dp)
             .testTag("camera_tracker_panel"),
         verticalArrangement = Arrangement.spacedBy(10.dp)

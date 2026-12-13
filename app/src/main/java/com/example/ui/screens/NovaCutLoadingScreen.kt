@@ -69,7 +69,7 @@ private val LOADING_STATUS_LINES = listOf(
     "Warming up keyframe curves...",
     "Calibrating cosmic color wheels...",
     "Initializing multi-track timeline...",
-    "Launching NovaCut Studio..."
+    "Launching Supernova Studio..."
 )
 
 @Composable
@@ -203,7 +203,7 @@ fun NovaCutLoadingScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.novacut_app_icon),
-                    contentDescription = "NovaCut Studio Icon",
+                    contentDescription = "Supernova - video editor Icon",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
@@ -213,32 +213,43 @@ fun NovaCutLoadingScreen(
 
             Spacer(modifier = Modifier.height(26.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = "NovaCut",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = palette.textPrimary,
-                    letterSpacing = 0.6.sp
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = palette.accentContainer,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = "PRO",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.onAccentContainer,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        text = "Supernova",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.textPrimary,
+                        letterSpacing = 0.6.sp
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = palette.accentContainer,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
+                    ) {
+                        Text(
+                            text = "PRO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.onAccentContainer,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
+                Text(
+                    text = "video editor",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.accentPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.6.sp
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))

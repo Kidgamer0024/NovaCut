@@ -475,7 +475,7 @@ fun AuthScreen(
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.novacut_app_icon),
-                                contentDescription = "NovaCut Logo",
+                                contentDescription = "Supernova - video editor Logo",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -485,7 +485,7 @@ fun AuthScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "NovaCut",
+                                    text = "Supernova",
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = palette.textPrimary
