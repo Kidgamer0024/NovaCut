@@ -315,7 +315,7 @@ class MotionCutTest {
             title = "Voiceover 1",
             durationMs = 4200L,
             waveformPoints = listOf(0.1f, 0.45f, 0.8f, 0.6f, 0.2f),
-            fileUri = "file:///data/user/0/com.aistudio.motioncut.vfxpro/files/voiceovers/voiceover_test.wav"
+            fileUri = "file:///data/user/0/com.kidgamer0022.supernova/files/voiceovers/voiceover_test.wav"
         )
 
         repo.importVoiceOverToProject(recordedVoiceOver, playheadTimeMs = 2000L)
