@@ -1,0 +1,516 @@
+package com.kidgamer0022.supernova.engine
+
+import com.kidgamer0022.supernova.model.EffectKernel
+import com.kidgamer0022.supernova.model.VideoEffect
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+
+data class GlitchSliceSpec(
+    val topFraction: Float,
+    val bottomFraction: Float,
+    val shiftPx: Float
+)
+
+data class EffectClipModulation(
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val scaleXMult: Float = 1f,
+    val scaleYMult: Float = 1f,
+    val rotationDeg: Float = 0f,
+    val skewXDeg: Float = 0f,
+    val blurPassRadiusPx: Float = 0f,
+    val blurKernelMode: EffectKernel? = null,
+    val bloomIntensity: Float = 0f,
+    val motionBlurAngleRad: Float = 0f,
+    val motionBlurDistancePx: Float = 0f,
+    val radialBlurZoomStrength: Float = 0f,
+    val rgbSplitPx: Float = 0f,
+    val rgbSplitAngleRad: Float = 0f,
+    val rgbSplitPrimaryHex: Long = 0xFF00E5FFL,
+    val rgbSplitSecondaryHex: Long = 0xFFFF2E63L,
+    val glitchSlices: List<GlitchSliceSpec> = emptyList(),
+    val combinedColorMatrix: FloatArray? = null
+) {
+    val hasTransformModulation: Boolean
+        get() = abs(offsetX) > 0.01f ||
+            abs(offsetY) > 0.01f ||
+            abs(scaleXMult - 1f) > 0.001f ||
+            abs(scaleYMult - 1f) > 0.001f ||
+            abs(rotationDeg) > 0.01f ||
+            abs(skewXDeg) > 0.01f
+}
+
+/**
+ * Pure optical & geometric modulation evaluator shared across the live preview Canvas
+ * and [VideoExporter]. Transforms and filters clips directly rather than relying solely
+ * on flat overlay shapes.
+ */
+object EffectCompositor {
+
+    fun evaluateClipModulation(
+        effects: List<VideoEffect>,
+        clipLocalMs: Long,
+        globalTimeMs: Long,
+        canvasW: Float,
+        canvasH: Float,
+        scaleRef: Float
+    ): EffectClipModulation {
+        if (effects.isEmpty()) return EffectClipModulation()
+
+        val active = effects.filter { it.isEnabled && it.intensity > 0.01f && it.isActiveAt(clipLocalMs) }
+        if (active.isEmpty()) return EffectClipModulation()
+
+        val ref = scaleRef.coerceAtLeast(0.25f)
+        var offsetX = 0f
+        var offsetY = 0f
+        var scaleXMult = 1f
+        var scaleYMult = 1f
+        var rotationDeg = 0f
+        var skewXDeg = 0f
+        var blurPassRadiusPx = 0f
+        var blurKernelMode: EffectKernel? = null
+        var bloomIntensity = 0f
+        var motionBlurAngleRad = 0f
+        var motionBlurDistancePx = 0f
+        var radialBlurZoomStrength = 0f
+        var rgbSplitPx = 0f
+        var rgbSplitAngleRad = 0f
+        var rgbSplitPrimaryHex = 0xFF00E5FFL
+        var rgbSplitSecondaryHex = 0xFFFF2E63L
+        val glitchSlices = mutableListOf<GlitchSliceSpec>()
+        var colorMatrix: FloatArray? = null
+
+        for (effect in active) {
+            val intensity = effect.intensity.coerceIn(0f, 1f)
+            val rawSec = globalTimeMs / 1000f
+            val effectiveSec = when (effect.playbackMode) {
+                "Ping Pong" -> {
+                    val spanSec = ((effect.durationMs ?: 2000L).coerceAtLeast(300L) / 1000f)
+                    val localSec = ((clipLocalMs - effect.startOffsetMs).coerceAtLeast(0L) / 1000f) * effect.speed
+                    val cycle = (localSec / spanSec).toInt()
+                    val frac = (localSec % spanSec) / spanSec
+                    val pingPongFrac = if (cycle % 2 == 0) effect.applyCurve(frac) else effect.applyCurve(1f - frac)
+                    pingPongFrac * spanSec
+                }
+                "Once" -> {
+                    val spanSec = ((effect.durationMs ?: 2000L).coerceAtLeast(300L) / 1000f)
+                    val localSec = ((clipLocalMs - effect.startOffsetMs).coerceAtLeast(0L) / 1000f) * effect.speed
+                    val frac = (localSec / spanSec).coerceIn(0f, 1f)
+                    effect.applyCurve(frac) * spanSec
+                }
+                else -> {
+                    val span = effect.durationMs
+                    if (span != null && span > 0L) {
+                        val frac = ((clipLocalMs - effect.startOffsetMs).coerceAtLeast(0L).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+                        effect.applyCurve(frac) * (span / 1000f) * effect.speed
+                    } else {
+                        rawSec * effect.speed
+                    }
+                }
+            }
+            val timePhase = effectiveSec + effect.paramB * 6.2831855f
+            val detail = effect.paramA.coerceIn(0.05f, 1f)
+            val softness = effect.paramC.coerceIn(0f, 1f)
+            val alt = effect.variantEnabled
+            val kernel = effect.effectiveKernel
+
+            when (kernel) {
+                EffectKernel.CAMERA_SHAKE -> {
+                    val amp = (5f + detail * 14f) * intensity * ref
+                    // Multi-harmonic handheld / earthquake shake
+                    val sx = (sin(timePhase * 8.3f) * 0.62f + sin(timePhase * 19.7f) * 0.28f + cos(timePhase * 3.1f) * 0.10f)
+                    val sy = (cos(timePhase * 10.1f) * 0.58f + sin(timePhase * 15.3f) * 0.30f + sin(timePhase * 4.7f) * 0.12f)
+                    offsetX += sx * amp
+                    offsetY += sy * amp
+                    val roll = (sin(timePhase * 6.7f) * 0.7f + cos(timePhase * 14.2f) * 0.3f) * (1.2f + softness * 2.8f) * intensity
+                    rotationDeg += if (alt) roll * 1.6f else roll
+                    // Overscan zoom crop keeps clip edges cleanly inside the viewport during camera shake
+                    val cropZoom = 1f + (0.04f + intensity * (0.04f + detail * 0.05f))
+                    scaleXMult *= cropZoom
+                    scaleYMult *= cropZoom
+                }
+
+                EffectKernel.ZOOM_PULSE -> {
+                    val wave = if (alt) {
+                        abs(sin(timePhase * 2.8f)).pow(2.2f)
+                    } else {
+                        ((sin(timePhase * 2.8f) + 1f) * 0.5f).pow(1.6f)
+                    }
+                    val zoomDelta = wave * intensity * (0.08f + detail * 0.22f)
+                    val pulseScale = 1f + zoomDelta
+                    scaleXMult *= pulseScale
+                    scaleYMult *= pulseScale
+                    // Subtle optical breathing split on beat peaks when softness > 0.2
+                    if (softness > 0.15f && wave > 0.45f) {
+                        rgbSplitPx = maxOf(rgbSplitPx, wave * softness * intensity * 5f * ref)
+                        rgbSplitPrimaryHex = effect.colorHex
+                    }
+                }
+
+                EffectKernel.VORTEX_SWIRL -> {
+                    val dir = if (alt) -1f else 1f
+                    rotationDeg += dir * sin(timePhase * 1.4f) * (4f + detail * 10f) * intensity
+                    val zoom = 1f + 0.04f * intensity + 0.03f * abs(sin(timePhase * 1.4f)) * intensity
+                    scaleXMult *= zoom
+                    scaleYMult *= zoom
+                }
+
+                EffectKernel.WAVE_WARP, EffectKernel.WATER_RIPPLE -> {
+                    val sway = sin(timePhase * 2.2f)
+                    val wobble = (0.015f + detail * 0.045f) * intensity
+                    scaleXMult *= (1.03f + sway * wobble)
+                    scaleYMult *= (1.03f - sway * wobble * 0.75f)
+                    if (kernel == EffectKernel.WAVE_WARP) {
+                        skewXDeg += cos(timePhase * 2.0f) * (2.5f + softness * 6f) * intensity
+                    }
+                }
+
+                EffectKernel.GAUSSIAN_BLUR, EffectKernel.FROSTED_GLASS, EffectKernel.TILT_SHIFT -> {
+                    val radius = when (kernel) {
+                        EffectKernel.GAUSSIAN_BLUR -> (2.5f + detail * 14f) * intensity * ref
+                        EffectKernel.FROSTED_GLASS -> (3.0f + detail * 11f) * intensity * ref
+                        else -> (1.5f + detail * 6f) * intensity * ref
+                    }
+                    if (radius > blurPassRadiusPx) {
+                        blurPassRadiusPx = radius
+                        blurKernelMode = kernel
+                    }
+                }
+
+                EffectKernel.GLOW, EffectKernel.ORTON_DIFFUSION -> {
+                    val strength = (0.28f + intensity * (0.45f + detail * 0.25f)).coerceIn(0f, 1f)
+                    bloomIntensity = maxOf(bloomIntensity, strength)
+                    val radius = (3f + softness * 11f + detail * 5f) * intensity * ref
+                    if (radius > blurPassRadiusPx) {
+                        blurPassRadiusPx = radius
+                        blurKernelMode = kernel
+                    }
+                    if (kernel == EffectKernel.ORTON_DIFFUSION) {
+                        val boost = createClarityContrastMatrix(contrastBoost = intensity * 0.24f, satBoost = intensity * 0.18f)
+                        colorMatrix = combineColorMatrices(colorMatrix, boost)
+                    }
+                }
+
+                EffectKernel.MOTION_BLUR -> {
+                    val angleDeg = effect.paramB * 180f + if (alt) sin(timePhase) * 20f else 0f
+                    motionBlurAngleRad = Math.toRadians(angleDeg.toDouble()).toFloat()
+                    motionBlurDistancePx = (4f + detail * 18f) * intensity * ref
+                }
+
+                EffectKernel.RADIAL_BLUR -> {
+                    radialBlurZoomStrength = maxOf(radialBlurZoomStrength, (0.025f + detail * 0.085f) * intensity)
+                }
+
+                EffectKernel.CHROMATIC_ABERRATION, EffectKernel.PRISM_SHIFT -> {
+                    val dist = (2.5f + detail * 11f) * intensity * ref
+                    if (dist > rgbSplitPx) {
+                        rgbSplitPx = dist
+                        rgbSplitAngleRad = if (kernel == EffectKernel.PRISM_SHIFT) {
+                            timePhase * 0.85f
+                        } else {
+                            (effect.paramB - 0.5f) * PI.toFloat() * 0.5f
+                        }
+                        rgbSplitPrimaryHex = effect.colorHex
+                        rgbSplitSecondaryHex = if (effect.supportsSecondaryColor && effect.secondaryColorHex != 0L) {
+                            effect.secondaryColorHex
+                        } else {
+                            0xFFFF2E63L
+                        }
+                    }
+                }
+
+                EffectKernel.VHS_CHROMA_SHIFT, EffectKernel.VHS_TRACKING -> {
+                    val baseSplit = (2.2f + detail * 7.5f) * intensity * ref
+                    rgbSplitPx = maxOf(rgbSplitPx, baseSplit)
+                    rgbSplitAngleRad = 0f
+                    rgbSplitPrimaryHex = effect.colorHex
+                    rgbSplitSecondaryHex = if (effect.supportsSecondaryColor && effect.secondaryColorHex != 0L) {
+                        effect.secondaryColorHex
+                    } else {
+                        0xFFFF2E63L
+                    }
+                    val frameBucket = (globalTimeMs / 48L).toInt()
+                    val bandFrac = ((timePhase * 0.35f) % 1f).let { if (it < 0f) it + 1f else it }
+                    val bandTop = (bandFrac - 0.05f).coerceIn(0f, 0.90f)
+                    val bandBot = (bandTop + 0.06f + softness * 0.07f).coerceIn(bandTop + 0.03f, 1f)
+                    val shift = sin(frameBucket * 7.3f + timePhase * 9f) * (8f + detail * 16f) * intensity * ref
+                    glitchSlices.add(GlitchSliceSpec(bandTop, bandBot, shift))
+                }
+
+                EffectKernel.GLITCH_BLOCK -> {
+                    rgbSplitPx = maxOf(rgbSplitPx, (3f + detail * 10f) * intensity * ref)
+                    rgbSplitAngleRad = 0f
+                    rgbSplitPrimaryHex = effect.colorHex
+                    rgbSplitSecondaryHex = 0xFFFF2E63L
+                    val bucket = (globalTimeMs / 65L).toInt()
+                    val sliceCount = (2 + (detail * 3).toInt()).coerceIn(2, 5)
+                    for (s in 0 until sliceCount) {
+                        val hSeed = abs(sin(bucket * 12.9898f + s * 78.233f))
+                        val jSeed = sin(bucket * 43.17f + s * 19.71f)
+                        if (abs(jSeed) > 0.32f) {
+                            val top = (hSeed * 0.84f).coerceIn(0f, 0.84f)
+                            val heightFrac = (0.04f + (s % 2) * 0.04f + softness * 0.05f).coerceIn(0.03f, 0.14f)
+                            val shift = jSeed * (12f + detail * 24f) * intensity * ref
+                            glitchSlices.add(GlitchSliceSpec(top, (top + heightFrac).coerceAtMost(1f), shift))
+                        }
+                    }
+                }
+
+                EffectKernel.SHARPEN_CLARITY -> {
+                    val clarityMat = createClarityContrastMatrix(
+                        contrastBoost = intensity * (0.28f + detail * 0.42f),
+                        satBoost = intensity * (0.14f + softness * 0.22f)
+                    )
+                    colorMatrix = combineColorMatrices(colorMatrix, clarityMat)
+                }
+
+                EffectKernel.NIGHT_VISION -> {
+                    colorMatrix = combineColorMatrices(colorMatrix, createNightVisionMatrix(intensity, detail, alt))
+                }
+
+                EffectKernel.THERMAL_HEAT -> {
+                    colorMatrix = combineColorMatrices(colorMatrix, createThermalHeatMatrix(intensity, detail, effect.colorHex))
+                }
+
+                EffectKernel.DUOTONE_GRADE -> {
+                    val secHex = if (effect.supportsSecondaryColor && effect.secondaryColorHex != 0L) {
+                        effect.secondaryColorHex
+                    } else {
+                        0xFF0F172AL
+                    }
+                    colorMatrix = combineColorMatrices(colorMatrix, createDuotoneMatrix(intensity, effect.colorHex, secHex))
+                }
+
+                EffectKernel.SOLARIZE_INVERT -> {
+                    colorMatrix = combineColorMatrices(colorMatrix, createSolarizeInvertMatrix(intensity, detail, alt))
+                }
+
+                EffectKernel.STROBE_FLASH -> {
+                    val wave = ((sin(timePhase * 6f) + 1f) * 0.5f)
+                    if (wave > (1f - detail * 0.5f)) {
+                        val spike = intensity * 0.65f
+                        colorMatrix = combineColorMatrices(colorMatrix, createExposureLiftMatrix(1f + spike * 1.15f, spike * 68f))
+                    }
+                }
+
+                EffectKernel.COLOR_PULSE -> {
+                    val wave = sin(timePhase * 2.4f)
+                    val satShift = 1f + wave * 0.35f * intensity
+                    val rLift = (cos(timePhase * 2.4f) * 18f * intensity)
+                    val bLift = (-cos(timePhase * 2.4f) * 18f * intensity)
+                    colorMatrix = combineColorMatrices(
+                        colorMatrix,
+                        floatArrayOf(
+                            satShift, 0f, 0f, 0f, rLift,
+                            0f, 1f + wave * 0.18f * intensity, 0f, 0f, 0f,
+                            0f, 0f, satShift, 0f, bLift,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                }
+
+                EffectKernel.OLD_FILM_SCRATCH -> {
+                    val sep = createVintageFilmMatrix(intensity * (0.45f + detail * 0.35f))
+                    colorMatrix = combineColorMatrices(colorMatrix, sep)
+                }
+
+                EffectKernel.SKETCH_CONTOUR -> {
+                    val monoContrast = createClarityContrastMatrix(
+                        contrastBoost = intensity * (0.45f + detail * 0.35f),
+                        satBoost = -intensity * 0.85f
+                    )
+                    colorMatrix = combineColorMatrices(colorMatrix, monoContrast)
+                }
+
+                else -> {
+                    // Pure overlay kernels handled in EffectRenderer / VideoExporter overlay pass
+                }
+            }
+        }
+
+        // Gentle bounding on combined scales so stacked zoom effects remain stable
+        scaleXMult = scaleXMult.coerceIn(0.65f, 1.55f)
+        scaleYMult = scaleYMult.coerceIn(0.65f, 1.55f)
+
+        return EffectClipModulation(
+            offsetX = offsetX,
+            offsetY = offsetY,
+            scaleXMult = scaleXMult,
+            scaleYMult = scaleYMult,
+            rotationDeg = rotationDeg,
+            skewXDeg = skewXDeg,
+            blurPassRadiusPx = blurPassRadiusPx,
+            blurKernelMode = blurKernelMode,
+            bloomIntensity = bloomIntensity,
+            motionBlurAngleRad = motionBlurAngleRad,
+            motionBlurDistancePx = motionBlurDistancePx,
+            radialBlurZoomStrength = radialBlurZoomStrength,
+            rgbSplitPx = rgbSplitPx,
+            rgbSplitAngleRad = rgbSplitAngleRad,
+            rgbSplitPrimaryHex = rgbSplitPrimaryHex,
+            rgbSplitSecondaryHex = rgbSplitSecondaryHex,
+            glitchSlices = glitchSlices,
+            combinedColorMatrix = colorMatrix
+        )
+    }
+
+    /**
+     * Combines two 4x5 row-major ColorMatrices (`first` applied before `second`).
+     */
+    fun combineColorMatrices(first: FloatArray?, second: FloatArray?): FloatArray? {
+        if (first == null) return second?.copyOf()
+        if (second == null) return first.copyOf()
+        val out = FloatArray(20)
+        for (row in 0 until 4) {
+            val rOff = row * 5
+            for (col in 0 until 4) {
+                var sum = 0f
+                for (k in 0 until 4) {
+                    sum += second[rOff + k] * first[k * 5 + col]
+                }
+                out[rOff + col] = sum
+            }
+            var tSum = second[rOff + 4]
+            for (k in 0 until 4) {
+                tSum += second[rOff + k] * first[k * 5 + 4]
+            }
+            out[rOff + 4] = tSum
+        }
+        return out
+    }
+
+    /**
+     * Single-channel or dual-channel RGB tint isolation ColorMatrix for real chromatic aberration passes.
+     */
+    fun createChannelIsolationMatrix(rKeep: Float, gKeep: Float, bKeep: Float): FloatArray = floatArrayOf(
+        rKeep, 0f, 0f, 0f, 0f,
+        0f, gKeep, 0f, 0f, 0f,
+        0f, 0f, bKeep, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f
+    )
+
+    private fun createClarityContrastMatrix(contrastBoost: Float, satBoost: Float): FloatArray {
+        val c = (1f + contrastBoost).coerceIn(0.6f, 2.2f)
+        val t = 128f * (1f - c)
+        val cMat = floatArrayOf(
+            c, 0f, 0f, 0f, t,
+            0f, c, 0f, 0f, t,
+            0f, 0f, c, 0f, t,
+            0f, 0f, 0f, 1f, 0f
+        )
+        if (abs(satBoost) < 0.005f) return cMat
+        val s = (1f + satBoost).coerceAtLeast(0f)
+        val invS = 1f - s
+        val lr = 0.213f * invS
+        val lg = 0.715f * invS
+        val lb = 0.072f * invS
+        val sMat = floatArrayOf(
+            lr + s, lg, lb, 0f, 0f,
+            lr, lg + s, lb, 0f, 0f,
+            lr, lg, lb + s, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        return combineColorMatrices(cMat, sMat)!!
+    }
+
+    private fun createNightVisionMatrix(intensity: Float, detail: Float, tacticalAmber: Boolean): FloatArray {
+        val mix = intensity.coerceIn(0f, 1f)
+        val gain = 1.25f + detail * 0.65f
+        val rGain = if (tacticalAmber) gain * 1.10f else gain * 0.22f
+        val gGain = if (tacticalAmber) gain * 0.82f else gain * 1.32f
+        val bGain = if (tacticalAmber) gain * 0.16f else gain * 0.26f
+        val lr = 0.299f
+        val lg = 0.587f
+        val lb = 0.114f
+        val target = floatArrayOf(
+            lr * rGain, lg * rGain, lb * rGain, 0f, 8f * gain,
+            lr * gGain, lg * gGain, lb * gGain, 0f, 16f * gain,
+            lr * bGain, lg * bGain, lb * bGain, 0f, 4f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        return lerpWithIdentity(target, mix)
+    }
+
+    private fun createThermalHeatMatrix(intensity: Float, detail: Float, accentHex: Long): FloatArray {
+        val mix = intensity.coerceIn(0f, 1f)
+        val contrast = 1.25f + detail * 0.55f
+        val rA = (((accentHex shr 16) and 0xFFL) / 255f).coerceIn(0.4f, 1f)
+        val target = floatArrayOf(
+            0.55f * contrast * rA, 0.95f * contrast, 0.20f * contrast, 0f, -24f,
+            0.22f * contrast, 0.58f * contrast, -0.25f, 0f, -12f,
+            -0.38f, -0.42f, 0.95f * contrast, 0f, 74f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        return lerpWithIdentity(target, mix)
+    }
+
+    private fun createDuotoneMatrix(intensity: Float, highlightHex: Long, shadowHex: Long): FloatArray {
+        val mix = (intensity * 0.88f).coerceIn(0f, 1f)
+        val hr = ((highlightHex shr 16) and 0xFFL) / 255f
+        val hg = ((highlightHex shr 8) and 0xFFL) / 255f
+        val hb = (highlightHex and 0xFFL) / 255f
+        val sr = ((shadowHex shr 16) and 0xFFL) / 255f
+        val sg = ((shadowHex shr 8) and 0xFFL) / 255f
+        val sb = (shadowHex and 0xFFL) / 255f
+
+        val lr = 0.299f
+        val lg = 0.587f
+        val lb = 0.114f
+        val dr = (hr - sr)
+        val dg = (hg - sg)
+        val db = (hb - sb)
+        val target = floatArrayOf(
+            lr * dr, lg * dr, lb * dr, 0f, sr * 255f,
+            lr * dg, lg * dg, lb * dg, 0f, sg * 255f,
+            lr * db, lg * db, lb * db, 0f, sb * 255f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        return lerpWithIdentity(target, mix)
+    }
+
+    private fun createSolarizeInvertMatrix(intensity: Float, detail: Float, fullInvert: Boolean): FloatArray {
+        val mix = intensity.coerceIn(0f, 1f)
+        val s = if (fullInvert) -1f else -(0.55f + detail * 0.45f)
+        val off = if (fullInvert) 255f else 215f + detail * 40f
+        val target = floatArrayOf(
+            s, 0f, 0f, 0f, off,
+            0f, s, 0f, 0f, off,
+            0f, 0f, s, 0f, off,
+            0f, 0f, 0f, 1f, 0f
+        )
+        return lerpWithIdentity(target, mix)
+    }
+
+    private fun createExposureLiftMatrix(scale: Float, offset: Float): FloatArray = floatArrayOf(
+        scale, 0f, 0f, 0f, offset,
+        0f, scale, 0f, 0f, offset,
+        0f, 0f, scale, 0f, offset,
+        0f, 0f, 0f, 1f, 0f
+    )
+
+    private fun createVintageFilmMatrix(mix: Float): FloatArray {
+        val target = floatArrayOf(
+            0.393f, 0.769f, 0.189f, 0f, 14f,
+            0.349f, 0.686f, 0.168f, 0f, 10f,
+            0.272f, 0.534f, 0.131f, 0f, 6f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        return lerpWithIdentity(target, mix.coerceIn(0f, 0.9f))
+    }
+
+    private fun lerpWithIdentity(target: FloatArray, mix: Float): FloatArray {
+        val inv = 1f - mix
+        val out = FloatArray(20)
+        for (row in 0 until 4) {
+            for (col in 0 until 5) {
+                val idx = row * 5 + col
+                val idVal = if (row == col) 1f else 0f
+                out[idx] = idVal * inv + target[idx] * mix
+            }
+        }
+        return out
+    }
+}
