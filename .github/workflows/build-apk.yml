@@ -171,35 +171,64 @@ jobs:
             [ -s "$ks_path" ] && "$KEYTOOL_BIN" -list -keystore "$ks_path" -alias androiddebugkey -storepass android -keypass android >/dev/null 2>&1
           }
 
+          keystore_sha1_hex() {
+            local ks_path="$1"
+            local out
+            out="$("$KEYTOOL_BIN" -list -v -keystore "$ks_path" -alias androiddebugkey -storepass android -keypass android 2>/dev/null || true)"
+            printf '%s\n' "$out" | sed -n 's/.*SHA1:[[:space:]]*//p' | awk 'NR==1 { gsub(/:/, ""); print tolower($0) }'
+          }
+
+          matches_google_services() {
+            local ks_path="$1"
+            local sha1
+            sha1="$(keystore_sha1_hex "$ks_path")"
+            [ -n "$sha1" ] && [ -f "./app/google-services.json" ] && grep -qi "$sha1" ./app/google-services.json
+          }
+
           KEYSTORE_READY=false
+          SECRET_KS="${RUNNER_TEMP:-/tmp}/secret-debug.keystore"
+          REPO_KS="${RUNNER_TEMP:-/tmp}/repo-debug.keystore"
+          HAS_SECRET_KS=false
+          HAS_REPO_KS=false
 
           if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
-            TMP_KS="${RUNNER_TEMP:-/tmp}/secret-debug.keystore"
-            if printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$TMP_KS" 2>/dev/null && is_valid_debug_keystore "$TMP_KS"; then
-              mv "$TMP_KS" ./debug.keystore
-              echo "Restored ./debug.keystore from DEBUG_KEYSTORE_BASE64 repository secret."
-              KEYSTORE_READY=true
+            if printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$SECRET_KS" 2>/dev/null && is_valid_debug_keystore "$SECRET_KS"; then
+              HAS_SECRET_KS=true
             else
-              rm -f "$TMP_KS"
-              echo "::warning::DEBUG_KEYSTORE_BASE64 secret could not be decoded or is not a valid androiddebugkey keystore. Falling back to ./debug.keystore.base64."
+              rm -f "$SECRET_KS"
+              echo "::warning::DEBUG_KEYSTORE_BASE64 secret could not be decoded or is not a valid androiddebugkey keystore."
             fi
           fi
 
-          if [ "$KEYSTORE_READY" != "true" ] && [ -f "./debug.keystore.base64" ]; then
-            TMP_KS="${RUNNER_TEMP:-/tmp}/repo-debug.keystore"
-            if tr -d '[:space:]' < ./debug.keystore.base64 | base64 --decode > "$TMP_KS" 2>/dev/null && is_valid_debug_keystore "$TMP_KS"; then
-              mv "$TMP_KS" ./debug.keystore
-              echo "Restored persistent ./debug.keystore from ./debug.keystore.base64."
-              KEYSTORE_READY=true
+          if [ -f "./debug.keystore.base64" ]; then
+            if tr -d '[:space:]' < ./debug.keystore.base64 | base64 --decode > "$REPO_KS" 2>/dev/null && is_valid_debug_keystore "$REPO_KS"; then
+              HAS_REPO_KS=true
             else
-              rm -f "$TMP_KS"
+              rm -f "$REPO_KS"
             fi
           fi
 
-          if [ "$KEYSTORE_READY" != "true" ] && [ -f "./debug.keystore" ] && is_valid_debug_keystore "./debug.keystore"; then
+          if [ "$HAS_SECRET_KS" = "true" ] && matches_google_services "$SECRET_KS"; then
+            mv "$SECRET_KS" ./debug.keystore
+            echo "Restored ./debug.keystore from DEBUG_KEYSTORE_BASE64 repository secret (matches app/google-services.json)."
+            KEYSTORE_READY=true
+          elif [ "$HAS_REPO_KS" = "true" ] && matches_google_services "$REPO_KS"; then
+            mv "$REPO_KS" ./debug.keystore
+            echo "Restored persistent ./debug.keystore from ./debug.keystore.base64 (matches app/google-services.json)."
+            KEYSTORE_READY=true
+          elif [ "$HAS_SECRET_KS" = "true" ]; then
+            mv "$SECRET_KS" ./debug.keystore
+            echo "Restored ./debug.keystore from DEBUG_KEYSTORE_BASE64 repository secret."
+            KEYSTORE_READY=true
+          elif [ "$HAS_REPO_KS" = "true" ]; then
+            mv "$REPO_KS" ./debug.keystore
+            echo "Restored persistent ./debug.keystore from ./debug.keystore.base64."
+            KEYSTORE_READY=true
+          elif [ -f "./debug.keystore" ] && is_valid_debug_keystore "./debug.keystore"; then
             echo "Restored persistent ./debug.keystore from GitHub Actions cache."
             KEYSTORE_READY=true
           fi
+          rm -f "$SECRET_KS" "$REPO_KS"
 
           if [ "$KEYSTORE_READY" != "true" ]; then
             "$KEYTOOL_BIN" -genkeypair \

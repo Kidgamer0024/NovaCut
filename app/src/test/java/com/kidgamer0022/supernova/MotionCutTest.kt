@@ -1500,6 +1500,21 @@ class MotionCutTest {
 
         com.kidgamer0022.supernova.util.configureAppCheck(app, android.content.Intent())
         assertEquals("verified-harness-token-123", debugPrefs.getString("com.google.firebase.appcheck.debug.DEBUG_SECRET", null))
+
+        // 3. Manual physical-device debug token activates, persists across cold launches, and clears cleanly
+        metaPrefs.edit().clear().commit()
+        debugPrefs.edit().clear().commit()
+        val manualToken = com.kidgamer0022.supernova.util.activateOrGetManualDebugToken(app)
+        assertTrue(manualToken.isNotBlank())
+        assertEquals(manualToken, com.kidgamer0022.supernova.util.getManualDebugToken(app))
+        assertEquals(manualToken, debugPrefs.getString("com.google.firebase.appcheck.debug.DEBUG_SECRET", null))
+
+        com.kidgamer0022.supernova.util.configureAppCheck(app, android.content.Intent())
+        assertEquals(manualToken, debugPrefs.getString("com.google.firebase.appcheck.debug.DEBUG_SECRET", null))
+
+        com.kidgamer0022.supernova.util.clearManualDebugToken(app)
+        assertEquals(null, com.kidgamer0022.supernova.util.getManualDebugToken(app))
+        assertEquals(null, debugPrefs.getString("com.google.firebase.appcheck.debug.DEBUG_SECRET", null))
     }
 
     @Test

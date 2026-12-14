@@ -53,12 +53,22 @@ import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.text.style.TextOverflow
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import com.kidgamer0022.supernova.model.AspectRatio
 import com.kidgamer0022.supernova.model.ClipItem
 import com.kidgamer0022.supernova.model.ClipType
 import com.kidgamer0022.supernova.model.ExportResolution
 import com.kidgamer0022.supernova.ui.theme.studioPalette
 import com.kidgamer0022.supernova.ui.theme.studioUiConfig
+import com.kidgamer0022.supernova.util.activateOrGetManualDebugToken
+import com.kidgamer0022.supernova.util.getManualDebugToken
 import java.util.Locale
 import java.util.UUID
 
@@ -625,6 +635,7 @@ fun UpscaleResolutionDialog(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
+                    AppCheckDebugHelperCard(statusMessage = statusMessage)
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -825,6 +836,7 @@ fun AiColorizeDialog(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
+                    AppCheckDebugHelperCard(statusMessage = statusMessage)
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -848,6 +860,122 @@ fun AiColorizeDialog(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Apply AI Colorize", fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+    }
+}
+
+internal fun isAppCheckFailureMessage(statusMessage: String?): Boolean {
+    val msg = statusMessage.orEmpty()
+    return msg.contains("app check", ignoreCase = true) ||
+        msg.contains("appcheck", ignoreCase = true) ||
+        msg.contains("attestation", ignoreCase = true) ||
+        msg.contains("403", ignoreCase = true)
+}
+
+@Composable
+internal fun AppCheckDebugHelperCard(
+    statusMessage: String?,
+    modifier: Modifier = Modifier
+) {
+    if (!isAppCheckFailureMessage(statusMessage)) return
+
+    val context = LocalContext.current
+    val palette = studioPalette()
+    val uiConfig = studioUiConfig()
+    var activeToken by remember { mutableStateOf(getManualDebugToken(context)) }
+    var copiedNotice by remember { mutableStateOf(false) }
+
+    Spacer(modifier = Modifier.height(10.dp))
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("app_check_debug_helper_card"),
+        shape = uiConfig.cardShape,
+        color = palette.surfaceVariant,
+        border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.55f))
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.VpnKey,
+                    contentDescription = null,
+                    tint = palette.accentPrimary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = "Phone App Check Debug Setup",
+                    color = palette.textPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "In Firebase Console → gen-lang-client-0919405393 → Build → App Check → Apps → com.kidgamer0022.supernova → ⋮ → Manage debug tokens → Add debug token.",
+                color = palette.textSecondary,
+                fontSize = 10.sp,
+                lineHeight = 14.sp
+            )
+            if (!activeToken.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = palette.darkBg,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = activeToken.orEmpty(),
+                        color = palette.accentPrimary,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("app_check_debug_token_text")
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    val token = activateOrGetManualDebugToken(context)
+                    activeToken = token
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("Firebase App Check Debug Token", token))
+                    copiedNotice = true
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("copy_appcheck_debug_token_button"),
+                border = BorderStroke(1.dp, palette.accentPrimary),
+                shape = uiConfig.buttonShape
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = "Copy App Check Debug Token",
+                    tint = palette.accentPrimary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (activeToken == null) "Generate & Copy Debug Token" else "Copy Debug Token",
+                    color = palette.accentPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (copiedNotice) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Token copied. Paste & Save in Firebase Console, then tap Apply again.",
+                    color = palette.success,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }
