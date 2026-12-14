@@ -75,36 +75,85 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ ! -f "./app/google-services.json" ]; then
-            RAW_PAYLOAD=""
-            SOURCE_NAME=""
-            if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
-              RAW_PAYLOAD="$GOOGLE_SERVICES_JSON_BASE64"
-              SOURCE_NAME="GOOGLE_SERVICES_JSON_BASE64"
-            elif [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
-              RAW_PAYLOAD="$GOOGLE_SERVICES_JSON"
-              SOURCE_NAME="GOOGLE_SERVICES_JSON"
-            fi
+          APP_ID="$(sed -nE 's/^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' ./app/build.gradle.kts | head -n 1)"
+          if [ -z "$APP_ID" ]; then
+            APP_ID="$(sed -nE 's/^[[:space:]]*namespace[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' ./app/build.gradle.kts | head -n 1)"
+          fi
+          echo "Detected Android applicationId: ${APP_ID:-<unknown>}"
 
-            if [ -n "$RAW_PAYLOAD" ]; then
-              TRIMMED="$(printf '%s' "$RAW_PAYLOAD" | sed -e 's/^[[:space:]]*//')"
-              if [[ "$TRIMMED" == \{* ]]; then
-                printf '%s' "$RAW_PAYLOAD" > ./app/google-services.json
-              else
-                printf '%s' "$RAW_PAYLOAD" | tr -d '[:space:]' | base64 --decode > ./app/google-services.json
-              fi
-              python3 -m json.tool ./app/google-services.json >/dev/null || {
-                echo "::error::$SOURCE_NAME secret did not decode to valid JSON for app/google-services.json."
-                exit 1
-              }
-              echo "Restored and validated app/google-services.json from $SOURCE_NAME secret."
+          has_matching_client() {
+            python3 - "$1" "$2" <<'PY'
+          import json, sys
+          path, app_id = sys.argv[1], sys.argv[2]
+          try:
+              with open(path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+              clients = data.get("client") or []
+              if not app_id:
+                  sys.exit(0 if clients else 1)
+              matched = any(
+                  (c.get("client_info", {}).get("android_client_info", {}).get("package_name") == app_id)
+                  for c in clients
+              )
+              sys.exit(0 if matched else 1)
+          except Exception:
+              sys.exit(1)
+          PY
+          }
+
+          write_secret_to_file() {
+            local raw_payload="$1"
+            local source_name="$2"
+            local out_path="$3"
+            local trimmed
+            trimmed="$(printf '%s' "$raw_payload" | sed -e 's/^[[:space:]]*//')"
+            if [[ "$trimmed" == \{* ]]; then
+              printf '%s' "$raw_payload" > "$out_path"
             else
-              echo "::warning::app/google-services.json not present in CI workspace and neither GOOGLE_SERVICES_JSON nor GOOGLE_SERVICES_JSON_BASE64 secret is set. Cloud Sign-In/Firestore will be disabled in this APK."
-              echo "firebase_configured=false" >> "$GITHUB_OUTPUT"
+              printf '%s' "$raw_payload" | tr -d '[:space:]' | base64 --decode > "$out_path"
+            fi
+            python3 -m json.tool "$out_path" >/dev/null || {
+              echo "::error::$source_name secret did not decode to valid JSON for app/google-services.json."
+              exit 1
+            }
+          }
+
+          if [ -f "./app/google-services.json" ] && has_matching_client "./app/google-services.json" "$APP_ID"; then
+            echo "Using repository app/google-services.json matching '$APP_ID'."
+            echo "firebase_configured=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          RAW_PAYLOAD=""
+          SOURCE_NAME=""
+          if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            RAW_PAYLOAD="$GOOGLE_SERVICES_JSON_BASE64"
+            SOURCE_NAME="GOOGLE_SERVICES_JSON_BASE64"
+          elif [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            RAW_PAYLOAD="$GOOGLE_SERVICES_JSON"
+            SOURCE_NAME="GOOGLE_SERVICES_JSON"
+          fi
+
+          if [ -n "$RAW_PAYLOAD" ]; then
+            TMP_GS="${RUNNER_TEMP:-/tmp}/candidate-google-services.json"
+            write_secret_to_file "$RAW_PAYLOAD" "$SOURCE_NAME" "$TMP_GS"
+            if has_matching_client "$TMP_GS" "$APP_ID"; then
+              cp "$TMP_GS" ./app/google-services.json
+              echo "Restored and validated app/google-services.json from $SOURCE_NAME secret for '$APP_ID'."
+              echo "firebase_configured=true" >> "$GITHUB_OUTPUT"
               exit 0
+            else
+              echo "::warning::$SOURCE_NAME secret does not contain a Firebase client for '$APP_ID' (update the secret with the latest app/google-services.json)."
             fi
           fi
-          echo "firebase_configured=true" >> "$GITHUB_OUTPUT"
+
+          if [ -f "./app/google-services.json" ]; then
+            echo "::warning::Repository app/google-services.json does not contain a Firebase client for '$APP_ID'. Removing mismatched config in CI so the APK build can proceed with Cloud Sign-In/Firestore disabled."
+            rm -f ./app/google-services.json
+          else
+            echo "::warning::app/google-services.json not present in CI workspace and no matching GOOGLE_SERVICES_JSON secret was found. Cloud Sign-In/Firestore will be disabled in this APK."
+          fi
+          echo "firebase_configured=false" >> "$GITHUB_OUTPUT"
 
       - name: Restore or generate debug keystore
         env:
