@@ -166,15 +166,42 @@ jobs:
             KEYTOOL_BIN="${JAVA_HOME}/bin/keytool"
           fi
 
+          is_valid_debug_keystore() {
+            local ks_path="$1"
+            [ -s "$ks_path" ] && "$KEYTOOL_BIN" -list -keystore "$ks_path" -alias androiddebugkey -storepass android -keypass android >/dev/null 2>&1
+          }
+
+          KEYSTORE_READY=false
+
           if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > ./debug.keystore
-            echo "Restored ./debug.keystore from DEBUG_KEYSTORE_BASE64 repository secret."
-          elif [ -f "./debug.keystore.base64" ]; then
-            tr -d '[:space:]' < ./debug.keystore.base64 | base64 --decode > ./debug.keystore
-            echo "Restored persistent ./debug.keystore from ./debug.keystore.base64."
-          elif [ -f "./debug.keystore" ] && [ -s "./debug.keystore" ]; then
+            TMP_KS="${RUNNER_TEMP:-/tmp}/secret-debug.keystore"
+            if printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$TMP_KS" 2>/dev/null && is_valid_debug_keystore "$TMP_KS"; then
+              mv "$TMP_KS" ./debug.keystore
+              echo "Restored ./debug.keystore from DEBUG_KEYSTORE_BASE64 repository secret."
+              KEYSTORE_READY=true
+            else
+              rm -f "$TMP_KS"
+              echo "::warning::DEBUG_KEYSTORE_BASE64 secret could not be decoded or is not a valid androiddebugkey keystore. Falling back to ./debug.keystore.base64."
+            fi
+          fi
+
+          if [ "$KEYSTORE_READY" != "true" ] && [ -f "./debug.keystore.base64" ]; then
+            TMP_KS="${RUNNER_TEMP:-/tmp}/repo-debug.keystore"
+            if tr -d '[:space:]' < ./debug.keystore.base64 | base64 --decode > "$TMP_KS" 2>/dev/null && is_valid_debug_keystore "$TMP_KS"; then
+              mv "$TMP_KS" ./debug.keystore
+              echo "Restored persistent ./debug.keystore from ./debug.keystore.base64."
+              KEYSTORE_READY=true
+            else
+              rm -f "$TMP_KS"
+            fi
+          fi
+
+          if [ "$KEYSTORE_READY" != "true" ] && [ -f "./debug.keystore" ] && is_valid_debug_keystore "./debug.keystore"; then
             echo "Restored persistent ./debug.keystore from GitHub Actions cache."
-          else
+            KEYSTORE_READY=true
+          fi
+
+          if [ "$KEYSTORE_READY" != "true" ]; then
             "$KEYTOOL_BIN" -genkeypair \
               -keystore ./debug.keystore \
               -storepass android \
@@ -190,15 +217,14 @@ jobs:
             echo "Generated initial CI ./debug.keystore (will be cached for future runs)."
           fi
 
-          if [ ! -f "./debug.keystore" ] || [ ! -s "./debug.keystore" ]; then
-            echo "::error::Expected ./debug.keystore is missing or empty."
+          if ! is_valid_debug_keystore "./debug.keystore"; then
+            echo "::error::Expected ./debug.keystore is missing, empty, or invalid."
             exit 1
           fi
 
-          "$KEYTOOL_BIN" -list -v -keystore ./debug.keystore -storepass android 2>/dev/null \
-            | grep -E "Alias name:|SHA1:|SHA256:" || true
-          SHA1_HEX="$("$KEYTOOL_BIN" -list -v -keystore ./debug.keystore -alias androiddebugkey -storepass android -keypass android 2>/dev/null \
-            | sed -n 's/.*SHA1:[[:space:]]*//p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          KEYTOOL_OUT="$("$KEYTOOL_BIN" -list -v -keystore ./debug.keystore -alias androiddebugkey -storepass android -keypass android 2>/dev/null || true)"
+          printf '%s\n' "$KEYTOOL_OUT" | grep -E "Alias name:|SHA1:|SHA256:" || true
+          SHA1_HEX="$(printf '%s\n' "$KEYTOOL_OUT" | sed -n 's/.*SHA1:[[:space:]]*//p' | awk 'NR==1 { gsub(/:/, ""); print tolower($0) }')"
           if [ -f "./app/google-services.json" ] && [ -n "$SHA1_HEX" ]; then
             if grep -qi "$SHA1_HEX" ./app/google-services.json; then
               echo "Verified debug keystore SHA-1 matches certificate_hash in app/google-services.json."
