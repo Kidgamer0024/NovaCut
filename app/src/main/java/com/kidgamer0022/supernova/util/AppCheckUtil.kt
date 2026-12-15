@@ -148,6 +148,32 @@ fun activateOrGetManualDebugToken(context: Context): String {
     return token
 }
 
+fun setManualDebugToken(context: Context, rawToken: String): String? {
+    val trimmed = rawToken.trim()
+    if (trimmed.isBlank()) return null
+    val appCtx = context.applicationContext ?: context
+    if (FirebaseApp.getApps(appCtx).isEmpty()) {
+        FirebaseApp.initializeApp(appCtx)
+    }
+    val metaPrefs = appCtx.getSharedPreferences(VERIFIED_INTENT_PREFS, Context.MODE_PRIVATE)
+    metaPrefs.edit().putString(KEY_MANUAL_DEBUG_TOKEN, trimmed).commit()
+
+    val persistenceKey = FirebaseApp.getInstance().persistenceKey
+    val debugStorePrefs = appCtx.getSharedPreferences(
+        "$DEBUG_STORE_PREFIX$persistenceKey",
+        Context.MODE_PRIVATE
+    )
+    debugStorePrefs.edit().putString(DEBUG_SECRET_KEY, trimmed).commit()
+    runCatching {
+        FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+            DebugAppCheckProviderFactory.getInstance()
+        )
+    }.onFailure { err ->
+        Log.e(TAG, "Failed to install DebugAppCheckProviderFactory for pasted token", err)
+    }
+    return trimmed
+}
+
 fun clearManualDebugToken(context: Context) {
     val appCtx = context.applicationContext ?: context
     val metaPrefs = appCtx.getSharedPreferences(VERIFIED_INTENT_PREFS, Context.MODE_PRIVATE)

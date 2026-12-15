@@ -69,6 +69,7 @@ import com.kidgamer0022.supernova.ui.theme.studioPalette
 import com.kidgamer0022.supernova.ui.theme.studioUiConfig
 import com.kidgamer0022.supernova.util.activateOrGetManualDebugToken
 import com.kidgamer0022.supernova.util.getManualDebugToken
+import com.kidgamer0022.supernova.util.setManualDebugToken
 import java.util.Locale
 import java.util.UUID
 
@@ -884,7 +885,8 @@ internal fun AppCheckDebugHelperCard(
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
     var activeToken by remember { mutableStateOf(getManualDebugToken(context)) }
-    var copiedNotice by remember { mutableStateOf(false) }
+    var customTokenInput by remember { mutableStateOf("") }
+    var statusNotice by remember { mutableStateOf<String?>(null) }
 
     Spacer(modifier = Modifier.height(10.dp))
     Surface(
@@ -915,7 +917,7 @@ internal fun AppCheckDebugHelperCard(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "In Firebase Console → gen-lang-client-0919405393 → Build → App Check → Apps → com.kidgamer0022.supernova → ⋮ → Manage debug tokens → Add debug token.",
+                text = "In Firebase Console → Build → App Check → Apps → com.kidgamer0022.supernova → ⋮ → Manage debug tokens → Add debug token, either paste the UUID copied below OR tap \"Generate token\" in Firebase and paste it here.",
                 color = palette.textSecondary,
                 fontSize = 10.sp,
                 lineHeight = 14.sp
@@ -946,7 +948,7 @@ internal fun AppCheckDebugHelperCard(
                     activeToken = token
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     cm?.setPrimaryClip(ClipData.newPlainText("Firebase App Check Debug Token", token))
-                    copiedNotice = true
+                    statusNotice = "UUID copied! Paste it into Value in Firebase Console, Save, then tap Apply again."
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -962,16 +964,57 @@ internal fun AppCheckDebugHelperCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (activeToken == null) "Generate & Copy Debug Token" else "Copy Debug Token",
+                    text = if (activeToken == null) "Generate & Copy UUID Token" else "Copy UUID Token",
                     color = palette.accentPrimary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
-            if (copiedNotice) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedTextField(
+                    value = customTokenInput,
+                    onValueChange = { customTokenInput = it },
+                    singleLine = true,
+                    placeholder = { Text("Or paste Firebase UUID", fontSize = 10.sp) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("paste_appcheck_debug_token_input"),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accentPrimary,
+                        unfocusedBorderColor = palette.border,
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary
+                    )
+                )
+                Button(
+                    onClick = {
+                        val saved = setManualDebugToken(context, customTokenInput)
+                        if (saved != null) {
+                            activeToken = saved
+                            customTokenInput = ""
+                            statusNotice = "Firebase UUID saved! Tap Apply again."
+                        }
+                    },
+                    enabled = customTokenInput.isNotBlank(),
+                    shape = uiConfig.buttonShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentPrimary,
+                        contentColor = palette.onAccentPrimary
+                    ),
+                    modifier = Modifier.testTag("save_pasted_appcheck_token_button")
+                ) {
+                    Text("Save", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (!statusNotice.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Token copied. Paste & Save in Firebase Console, then tap Apply again.",
+                    text = statusNotice.orEmpty(),
                     color = palette.success,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium
