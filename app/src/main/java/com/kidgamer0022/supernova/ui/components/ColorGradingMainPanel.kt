@@ -164,6 +164,42 @@ fun ColorGradingMainPanel(
             }
         }
 
+        // Direct Opacity slider in Color Grading panel
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp)
+                .height(34.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Opacity",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textSecondary,
+                fontSize = 11.sp
+            )
+            Slider(
+                value = settings.opacity.coerceIn(0f, 1f),
+                onValueChange = { onUpdateSettings(settings.copy(opacity = it.coerceIn(0f, 1f))) },
+                valueRange = 0f..1f,
+                colors = SliderDefaults.colors(
+                    thumbColor = palette.accentPrimary,
+                    activeTrackColor = palette.accentPrimary,
+                    inactiveTrackColor = palette.border
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("color_grading_opacity_slider")
+            )
+            Text(
+                text = "${(settings.opacity.coerceIn(0f, 1f) * 100f).toInt()}%",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.accentPrimary,
+                fontSize = 11.sp
+            )
+        }
+
         // Tab Content
         when (subTab) {
             GradingSubTab.WHEELS -> {

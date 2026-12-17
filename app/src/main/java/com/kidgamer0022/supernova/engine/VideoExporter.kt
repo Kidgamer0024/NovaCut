@@ -432,9 +432,14 @@ object VideoExporter {
             val rot = transform.rotation + fxMod.rotationDeg
             val skewTanX = kotlin.math.tan(Math.toRadians((transform.skewX + fxMod.skewXDeg).toDouble())).toFloat()
             val skewTanY = kotlin.math.tan(Math.toRadians(transform.skewY.toDouble())).toFloat()
-            val opacity = (baseOpacity * trAlpha).coerceIn(0f, 1f)
+            val clipGrading = if (clip.colorGrading != com.kidgamer0022.supernova.model.ColorGradingSettings()) {
+                clip.colorGrading
+            } else {
+                project.masterColorGrading
+            }
+            val opacity = (baseOpacity * trAlpha * clipGrading.opacity.coerceIn(0f, 1f)).coerceIn(0f, 1f)
 
-            val baseCm = ColorGradingCompositor.createColorMatrix(clip.colorGrading).values
+            val baseCm = ColorGradingCompositor.createColorMatrix(clipGrading).values
             val combinedCm = EffectCompositor.combineColorMatrices(baseCm, fxMod.combinedColorMatrix) ?: baseCm
             val colorFilter = ColorMatrixColorFilter(ColorMatrix(combinedCm))
 
@@ -608,14 +613,15 @@ object VideoExporter {
                         }
                     }
                     ClipType.LIGHT -> {
-                        drawLightClipToCanvas(
+                        LightRenderer.drawLightAndroidCanvas(
                             canvas = canvas,
                             config = clip.lightConfig ?: LightConfig(),
                             canvasW = canvasW.toFloat(),
                             canvasH = canvasH.toFloat(),
                             scaleRef = scaleRef,
                             opacity = subOpacity,
-                            timeMs = timeMs
+                            clipDurationMs = clip.durationMs,
+                            clipLocalTimeMs = (timeMs - clip.startTimeMs).coerceAtLeast(0L)
                         )
                     }
                     ClipType.ADJUSTMENT, ClipType.AUDIO, ClipType.NULL_OBJECT, ClipType.CAMERA -> {
@@ -893,126 +899,7 @@ object VideoExporter {
         }
     }
 
-    private fun drawLightClipToCanvas(
-        canvas: Canvas,
-        config: LightConfig,
-        canvasW: Float,
-        canvasH: Float,
-        scaleRef: Float,
-        opacity: Float,
-        timeMs: Long
-    ) {
-        val pulseMult = if (config.pulsing) {
-            0.68f + 0.32f * sin((timeMs / 1000f) * config.pulseSpeed * 4.0f)
-        } else 1f
-        val effIntensity = (config.intensity * pulseMult * opacity).coerceIn(0f, 2f)
-        val cInt = config.colorHex.toInt()
-        val r = Color.red(cInt)
-        val g = Color.green(cInt)
-        val b = Color.blue(cInt)
-        val radiusPx = (config.radius * 0.65f * scaleRef).coerceAtLeast(32f)
-        val featherStop = (0.15f + config.feather * 0.65f).coerceIn(0.15f, 0.85f)
-
-        when (config.type) {
-            LightType.POINT -> {
-                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = RadialGradient(
-                        0f, 0f, radiusPx,
-                        intArrayOf(
-                            Color.argb((0.72f * effIntensity * 255).roundToInt().coerceIn(0, 245), 255, 255, 255),
-                            Color.argb((0.58f * effIntensity * 255).roundToInt().coerceIn(0, 230), r, g, b),
-                            Color.TRANSPARENT
-                        ),
-                        floatArrayOf(0f, featherStop, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                canvas.drawCircle(0f, 0f, radiusPx, p)
-            }
-            LightType.SPOTLIGHT -> {
-                val beamLen = radiusPx * 2.1f
-                val halfSpreadRad = Math.toRadians((config.coneSpreadDegrees * 0.5f).toDouble().coerceIn(8.0, 80.0))
-                val halfEndW = (beamLen * tan(halfSpreadRad)).toFloat()
-                canvas.save()
-                canvas.rotate(config.angleDegrees)
-                val path = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(beamLen, -halfEndW)
-                    lineTo(beamLen, halfEndW)
-                    close()
-                }
-                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(
-                        0f, 0f, beamLen, 0f,
-                        intArrayOf(
-                            Color.argb((0.75f * effIntensity * 255).roundToInt().coerceIn(0, 245), 255, 255, 255),
-                            Color.argb((0.48f * effIntensity * 255).roundToInt().coerceIn(0, 220), r, g, b),
-                            Color.TRANSPARENT
-                        ),
-                        floatArrayOf(0f, featherStop, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                canvas.drawPath(path, p)
-                canvas.restore()
-            }
-            LightType.SUNBEAM -> {
-                canvas.save()
-                canvas.rotate(config.angleDegrees)
-                for (rIdx in -2..2) {
-                    val yOff = rIdx * 24f * scaleRef
-                    val rayW = (18f + (2 - abs(rIdx)) * 10f) * scaleRef
-                    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        shader = LinearGradient(
-                            -radiusPx * 0.4f, yOff, radiusPx * 1.6f, yOff,
-                            intArrayOf(
-                                Color.argb((0.50f * effIntensity * 255).roundToInt().coerceIn(0, 210), 255, 255, 255),
-                                Color.argb((0.35f * effIntensity * 255).roundToInt().coerceIn(0, 180), r, g, b),
-                                Color.TRANSPARENT
-                            ),
-                            floatArrayOf(0f, featherStop, 1f),
-                            Shader.TileMode.CLAMP
-                        )
-                    }
-                    canvas.drawRect(-radiusPx * 0.4f, yOff - rayW / 2f, radiusPx * 1.6f, yOff + rayW / 2f, p)
-                }
-                canvas.restore()
-            }
-            LightType.LIGHT_LEAK -> {
-                val radA = radiusPx * 1.35f
-                val cx = -canvasW * 0.18f
-                val cy = -canvasH * 0.14f
-                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = RadialGradient(
-                        cx, cy, radA,
-                        intArrayOf(
-                            Color.argb((0.65f * effIntensity * 255).roundToInt().coerceIn(0, 235), r, g, b),
-                            Color.argb((0.36f * effIntensity * 255).roundToInt().coerceIn(0, 180), 255, 77, 109),
-                            Color.TRANSPARENT
-                        ),
-                        floatArrayOf(0f, featherStop, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                canvas.drawCircle(cx, cy, radA, p)
-            }
-            LightType.AMBIENT -> {
-                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = RadialGradient(
-                        0f, 0f, max(canvasW, canvasH) * 0.75f,
-                        intArrayOf(
-                            Color.argb((0.42f * effIntensity * 255).roundToInt().coerceIn(0, 220), r, g, b),
-                            Color.argb((0.20f * effIntensity * 255).roundToInt().coerceIn(0, 140), r, g, b),
-                            Color.TRANSPARENT
-                        ),
-                        floatArrayOf(0f, featherStop, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                canvas.drawRect(-canvasW / 2f, -canvasH / 2f, canvasW / 2f, canvasH / 2f, p)
-            }
-        }
-    }
+    // Light rendering delegated to LightRenderer.drawLightAndroidCanvas for parity with live editor preview.
 
     private fun drawEffectOverlaysToCanvas(
         canvas: Canvas,

@@ -15,7 +15,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WbIncandescent
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -45,6 +48,7 @@ fun LightOptionsCard(
     blendMode: ClipBlendMode,
     onUpdateLightConfig: (LightConfig) -> Unit,
     onUpdateBlendMode: (ClipBlendMode) -> Unit,
+    onOpenLightStudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
@@ -94,7 +98,6 @@ fun LightOptionsCard(
                         onUpdateBlendMode(ClipBlendMode.ADD)
                     },
                     modifier = Modifier
-                        .size(30.dp)
                         .testTag("light_reset_button")
                 ) {
                     Icon(
@@ -104,6 +107,22 @@ fun LightOptionsCard(
                         modifier = Modifier.size(16.dp)
                     )
                 }
+            }
+
+            Button(
+                onClick = onOpenLightStudio,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.accentPrimary,
+                    contentColor = palette.onAccentPrimary
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("open_light_studio_button")
+            ) {
+                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(6.dp))
+                Text("Open Light Studio (${lightConfig.presetStyle.label})", fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
 
             // 1. Light Type Selector

@@ -89,6 +89,7 @@ fun RigOptionsPanel(
     onUpdateShapeConfig: (clipId: String, ShapeConfig) -> Unit = { _, _ -> },
     onUpdateLightConfig: (clipId: String, LightConfig) -> Unit = { _, _ -> },
     onUpdateBlendMode: (clipId: String, ClipBlendMode) -> Unit = { _, _ -> },
+    onOpenLightStudio: (clipId: String) -> Unit = {},
     onUpdateMotionBlur: (clipId: String, MotionBlurConfig) -> Unit = { _, _ -> },
     onGenerateProxy: (clipId: String) -> Unit = {},
     useProxies: Boolean = false,
@@ -968,7 +969,8 @@ fun RigOptionsPanel(
                     lightConfig = lc,
                     blendMode = selectedClip.blendMode,
                     onUpdateLightConfig = { updated -> onUpdateLightConfig(selectedClip.id, updated) },
-                    onUpdateBlendMode = { mode -> onUpdateBlendMode(selectedClip.id, mode) }
+                    onUpdateBlendMode = { mode -> onUpdateBlendMode(selectedClip.id, mode) },
+                    onOpenLightStudio = { onOpenLightStudio(selectedClip.id) }
                 )
             }
         }

@@ -161,6 +161,8 @@ fun TimelineView(
     showHeaderPlayButton: Boolean = true,
     showActionHeader: Boolean = true,
     showAssistBar: Boolean = true,
+    showKeyframeControls: Boolean = true,
+    showLiveRamToggle: Boolean = true,
     pxPerSecondMultiplier: Float = 1f,
     onToggleTrackVisibility: ((String) -> Unit)? = null,
     openLayersTrigger: Int = 0,
@@ -221,28 +223,29 @@ fun TimelineView(
             color = palette.surfaceVariant,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .heightIn(min = 48.dp)
                 .border(1.dp, palette.border)
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 10.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 // Left: Isolated 1Hz Timecode display (never triggers 60fps TimelineView recompositions)
                 TimelineTimecodeDisplay(
                     timeMsFlow = currentTimeMsFlow,
                     fallbackTimeMs = currentTimeMs,
                     totalDurationMs = project.durationMs,
-                    textColor = palette.dockForeground.copy(alpha = 0.72f),
-                    modifier = Modifier.align(Alignment.CenterStart)
+                    textColor = palette.dockForeground.copy(alpha = 0.72f)
                 )
+
+                Spacer(modifier = Modifier.weight(1f))
 
                 // Center: Minimalist Play/Pause button + Keyframe Diamond button to its right
                 Row(
-                    modifier = Modifier.align(Alignment.Center),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (showHeaderPlayButton) {
                         Surface(
@@ -251,6 +254,7 @@ fun TimelineView(
                             color = if (isPlaying) palette.accentPrimary else palette.dockForeground.copy(alpha = 0.12f),
                             contentColor = if (isPlaying) palette.onAccentPrimary else palette.dockForeground,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(32.dp)
                                 .testTag("play_pause_button")
                         ) {
@@ -264,50 +268,95 @@ fun TimelineView(
                         }
                     }
 
-                    TimelineKeyframeButton(
-                        selectedClipId = selectedClipId,
-                        selectedClip = selectedClip,
-                        activeProperty = activeProperty,
-                        timeMsFlow = currentTimeMsFlow,
-                        fallbackTimeMs = currentTimeMs,
-                        onToggleKeyframe = onToggleKeyframe,
-                        onSelectProperty = onSelectProperty
-                    )
+                    if (showKeyframeControls) {
+                        TimelineKeyframeButton(
+                            selectedClipId = selectedClipId,
+                            selectedClip = selectedClip,
+                            activeProperty = activeProperty,
+                            timeMsFlow = currentTimeMsFlow,
+                            fallbackTimeMs = currentTimeMs,
+                            onToggleKeyframe = onToggleKeyframe,
+                            onSelectProperty = onSelectProperty
+                        )
+                    }
                 }
 
-                // Right: Live RAM usage toggle
-                Surface(
-                    color = if (showLiveRamUsage) palette.success.copy(alpha = 0.16f) else palette.darkBg.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (showLiveRamUsage) palette.success.copy(alpha = 0.6f) else palette.border
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .clickable { showLiveRamUsage = !showLiveRamUsage }
-                        .testTag("timeline_live_ram_toggle_button")
+                Spacer(modifier = Modifier.weight(1f))
+
+                // Right: Delete selected clip button next to Live RAM usage toggle
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    val canDeleteSelected = selectedClip != null
+                    Surface(
+                        color = if (canDeleteSelected) {
+                            palette.danger.copy(alpha = 0.16f)
+                        } else {
+                            palette.darkBg.copy(alpha = 0.35f)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (canDeleteSelected) palette.danger.copy(alpha = 0.65f) else palette.border.copy(alpha = 0.6f)
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = canDeleteSelected) {
+                                selectedClip?.let { onDeleteClip(it.id) }
+                            }
+                            .testTag("timeline_header_delete_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Memory,
-                            contentDescription = "Toggle Live RAM Usage",
-                            tint = if (showLiveRamUsage) palette.success else palette.textSecondary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = if (showLiveRamUsage) String.format(java.util.Locale.US, "%.0f MB", liveRamMb) else "RAM",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (showLiveRamUsage) palette.success else palette.textSecondary,
-                            fontFamily = if (showLiveRamUsage) FontFamily.Monospace else FontFamily.Default,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 10.sp,
-                            maxLines = 1
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete selected clip",
+                                tint = if (canDeleteSelected) palette.danger else palette.textMuted.copy(alpha = 0.55f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+
+                    if (showLiveRamToggle) {
+                        Surface(
+                            color = if (showLiveRamUsage) palette.success.copy(alpha = 0.16f) else palette.darkBg.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (showLiveRamUsage) palette.success.copy(alpha = 0.6f) else palette.border
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showLiveRamUsage = !showLiveRamUsage }
+                                .testTag("timeline_live_ram_toggle_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Memory,
+                                    contentDescription = "Toggle Live RAM Usage",
+                                    tint = if (showLiveRamUsage) palette.success else palette.textSecondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (showLiveRamUsage) String.format(java.util.Locale.US, "%.0f MB", liveRamMb) else "RAM",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (showLiveRamUsage) palette.success else palette.textSecondary,
+                                    fontFamily = if (showLiveRamUsage) FontFamily.Monospace else FontFamily.Default,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 10.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }

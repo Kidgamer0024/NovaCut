@@ -1525,8 +1525,8 @@ class MotionCutTest {
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.ADD,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.EDIT,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.EFFECTS,
-                com.kidgamer0022.supernova.ui.components.EditorDockOption.CAPTIONS,
-                com.kidgamer0022.supernova.ui.components.EditorDockOption.FILTERS
+                com.kidgamer0022.supernova.ui.components.EditorDockOption.FILTERS,
+                com.kidgamer0022.supernova.ui.components.EditorDockOption.CAPTIONS
             ),
             defaultOptions
         )
@@ -1536,11 +1536,7 @@ class MotionCutTest {
             listOf(
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.ADD,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.LAYOUT,
-                com.kidgamer0022.supernova.ui.components.EditorDockOption.REMOVE_BG,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.SPLIT_PARTS,
-                com.kidgamer0022.supernova.ui.components.EditorDockOption.UPSCALE,
-                com.kidgamer0022.supernova.ui.components.EditorDockOption.COLORIZE,
-                com.kidgamer0022.supernova.ui.components.EditorDockOption.DEPTH_CLOUD,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_SPLIT,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_TRANSFORM,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_LAYER_UP,
@@ -1556,7 +1552,11 @@ class MotionCutTest {
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_FREEZE,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_REVERSE,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.LINK,
-                com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_UNLINK
+                com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_UNLINK,
+                com.kidgamer0022.supernova.ui.components.EditorDockOption.REMOVE_BG,
+                com.kidgamer0022.supernova.ui.components.EditorDockOption.UPSCALE,
+                com.kidgamer0022.supernova.ui.components.EditorDockOption.COLORIZE,
+                com.kidgamer0022.supernova.ui.components.EditorDockOption.DEPTH_CLOUD
             ),
             clipSelectedOptions
         )
@@ -2784,16 +2784,20 @@ class MotionCutTest {
         assertNotNull(context.getDrawable(R.drawable.ic_launcher_foreground))
         assertNotNull(context.getDrawable(R.drawable.ic_launcher_background))
 
-        // 2. OnboardingPrefs shows sign-up screen only once on first launch
+        // 2. OnboardingPrefs shows sign-up & mode preference only once on first launch
         com.kidgamer0022.supernova.ui.auth.OnboardingPrefs.reset(context)
         assertFalse("Fresh install must show sign-up screen initially", com.kidgamer0022.supernova.ui.auth.OnboardingPrefs.hasSeenSignUp(context))
+        assertFalse("Fresh install must prompt for UI mode preference initially", com.kidgamer0022.supernova.ui.auth.OnboardingPrefs.hasChosenUiMode(context))
 
         com.kidgamer0022.supernova.ui.auth.OnboardingPrefs.markSignUpSeen(context)
+        com.kidgamer0022.supernova.ui.auth.OnboardingPrefs.markUiModeChosen(context)
         assertTrue("Subsequent launches must skip sign-up screen after completion or skip", com.kidgamer0022.supernova.ui.auth.OnboardingPrefs.hasSeenSignUp(context))
+        assertTrue("Subsequent launches must skip mode preference screen once chosen", com.kidgamer0022.supernova.ui.auth.OnboardingPrefs.hasChosenUiMode(context))
 
         // Re-reading from SharedPreferences directly confirms disk persistence
         val rawPrefs = context.getSharedPreferences("novacut_onboarding_prefs", Context.MODE_PRIVATE)
         assertTrue(rawPrefs.getBoolean("has_seen_signup_screen", false))
+        assertTrue(rawPrefs.getBoolean("has_chosen_ui_mode", false))
     }
 
     @Test
@@ -4002,6 +4006,16 @@ class MotionCutTest {
         )
 
         com.kidgamer0022.supernova.data.StudioSettingsManager.setEditorUiMode(
+            com.kidgamer0022.supernova.data.EditorUiMode.SIMPLE,
+            app
+        )
+        com.kidgamer0022.supernova.data.StudioSettingsManager.initialize(app, forceReload = true)
+        assertEquals(
+            com.kidgamer0022.supernova.data.EditorUiMode.SIMPLE,
+            com.kidgamer0022.supernova.data.StudioSettingsManager.settings.value.editorUiMode
+        )
+
+        com.kidgamer0022.supernova.data.StudioSettingsManager.setEditorUiMode(
             com.kidgamer0022.supernova.data.EditorUiMode.PROFESSIONAL,
             app
         )
@@ -4020,6 +4034,7 @@ class MotionCutTest {
         com.kidgamer0022.supernova.ui.theme.AppLanguage.entries.forEach { lang ->
             val s = com.kidgamer0022.supernova.ui.theme.appStringsFor(lang)
             assertTrue(s.workspaceUiMode.isNotBlank())
+            assertTrue(s.uiModeSimple.isNotBlank())
             assertTrue(s.uiModeStandard.isNotBlank())
             assertTrue(s.uiModeProfessional.isNotBlank())
         }
@@ -4855,5 +4870,220 @@ class MotionCutTest {
         assertEquals(com.kidgamer0022.supernova.model.LightType.LIGHT_LEAK, decodedLight.lightConfig?.type)
         assertEquals(0xFFD580FF, decodedLight.lightConfig?.colorHex)
         assertEquals(com.kidgamer0022.supernova.model.ClipBlendMode.OVERLAY, decodedLight.blendMode)
+    }
+
+    @Test
+    fun testScalePositionLockAndZDepthLockBehavior() {
+        val repo = ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+        vm.createQuickLightClip()
+        val firstClip = vm.currentProject.value.tracks.flatMap { it.clips }.first()
+        vm.selectClip(firstClip.id)
+
+        // 1. Z-Depth lock is ON by default
+        assertTrue(vm.isZDepthLocked.value)
+        val initialZ = vm.currentProject.value.findClip(firstClip.id)!!.baseTransform.positionZ
+        vm.setMovePosition(45f, -30f, 320f, respectZLock = true)
+        val afterLockedSet = vm.currentProject.value.findClip(firstClip.id)!!
+        assertEquals(45f, afterLockedSet.baseTransform.positionX, 0.01f)
+        assertEquals(-30f, afterLockedSet.baseTransform.positionY, 0.01f)
+        assertEquals(initialZ, afterLockedSet.baseTransform.positionZ, 0.01f)
+
+        // Unlock Z and verify Z now updates and re-locking preserves Z on reset
+        vm.toggleZDepthLock()
+        assertFalse(vm.isZDepthLocked.value)
+        vm.setMovePosition(45f, -30f, 240f, respectZLock = true)
+        assertEquals(240f, vm.currentProject.value.findClip(firstClip.id)!!.baseTransform.positionZ, 0.01f)
+
+        vm.toggleZDepthLock()
+        assertTrue(vm.isZDepthLocked.value)
+        vm.resetTransformPadMode(com.kidgamer0022.supernova.ui.components.TransformPadMode.MOVE, respectZLock = true)
+        val afterLockedReset = vm.currentProject.value.findClip(firstClip.id)!!
+        assertEquals(0f, afterLockedReset.baseTransform.positionX, 0.01f)
+        assertEquals(0f, afterLockedReset.baseTransform.positionY, 0.01f)
+        assertEquals(240f, afterLockedReset.baseTransform.positionZ, 0.01f)
+
+        // 2. Scale Position Lock blocks pan deltas while zooming
+        assertFalse(vm.isScalePositionLocked.value)
+        vm.toggleScalePositionLock()
+        assertTrue(vm.isScalePositionLocked.value)
+        vm.updateClipTransform(firstClip.id, panX = 120f, panY = -80f, zoom = 1.4f, rot = 0f)
+        val afterLockedZoom = vm.currentProject.value.findClip(firstClip.id)!!
+        assertEquals(0f, afterLockedZoom.baseTransform.positionX, 0.01f)
+        assertEquals(0f, afterLockedZoom.baseTransform.positionY, 0.01f)
+        assertEquals(1.4f, afterLockedZoom.baseTransform.scaleX, 0.01f)
+
+        // When not scaling (zoom = 1f), panning still works normally
+        vm.updateClipTransform(firstClip.id, panX = 60f, panY = 20f, zoom = 1.0f, rot = 0f)
+        val afterPan = vm.currentProject.value.findClip(firstClip.id)!!
+        assertEquals(60f, afterPan.baseTransform.positionX, 0.01f)
+        assertEquals(20f, afterPan.baseTransform.positionY, 0.01f)
+    }
+
+    @Test
+    fun testTransformInputModesAndAddSidePanelTools() {
+        assertEquals(
+            listOf(
+                com.kidgamer0022.supernova.ui.components.TransformInputMode.SLIDER,
+                com.kidgamer0022.supernova.ui.components.TransformInputMode.DRAG,
+                com.kidgamer0022.supernova.ui.components.TransformInputMode.MOVEMENT
+            ),
+            com.kidgamer0022.supernova.ui.components.TransformInputMode.entries
+        )
+        assertTrue(com.kidgamer0022.supernova.ui.components.AddLayerTab.entries.contains(com.kidgamer0022.supernova.ui.components.AddLayerTab.GIFS))
+        assertTrue(com.kidgamer0022.supernova.ui.components.AddSidePanelTool.entries.contains(com.kidgamer0022.supernova.ui.components.AddSidePanelTool.LIGHT_PICKER))
+        assertTrue(com.kidgamer0022.supernova.ui.components.AddSidePanelTool.entries.contains(com.kidgamer0022.supernova.ui.components.AddSidePanelTool.ANIM_BG))
+
+        val repo = ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+        vm.openAddLayerWithSideTool(com.kidgamer0022.supernova.ui.components.AddSidePanelTool.LIGHT_PICKER)
+        assertTrue(vm.showAddLayerDialog.value)
+        assertEquals(com.kidgamer0022.supernova.ui.components.AddSidePanelTool.LIGHT_PICKER, vm.initialAddSideTool.value)
+        vm.setShowAddLayer(false)
+        assertEquals(com.kidgamer0022.supernova.ui.components.AddSidePanelTool.NONE, vm.initialAddSideTool.value)
+    }
+
+    @Test
+    fun testTwentyLightPresetsStudioFieldsAndJsonRoundTrip() {
+        assertEquals(20, com.kidgamer0022.supernova.model.LightPresetStyle.entries.size)
+        com.kidgamer0022.supernova.model.LightEasingCurve.entries.forEach { curve ->
+            val v0 = curve.evaluate(0f)
+            val v1 = curve.evaluate(1f)
+            assertEquals(0f, v0, 0.05f)
+            assertEquals(1f, v1, 0.05f)
+        }
+
+        val repo = ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+        val studioLight = com.kidgamer0022.supernova.model.LightPresetStyle.STAR_NEON.toDefaultConfig(0xFF00E5FFL).copy(
+            rays = 0.85f,
+            glowAmount = 0.72f,
+            falloff = 0.65f,
+            blendAmount = 0.90f,
+            positionAnchorIndex = 4,
+            inAnimation = com.kidgamer0022.supernova.model.LightTransitionAnim.ZOOM_BLOOM,
+            outAnimation = com.kidgamer0022.supernova.model.LightTransitionAnim.FADE_OUT,
+            animDurationSec = 1.2f,
+            curveType = com.kidgamer0022.supernova.model.LightEasingCurve.BOUNCE
+        )
+        vm.onAddLayerClipConfirmed(
+            com.kidgamer0022.supernova.model.ClipItem(
+                id = "light_studio_test",
+                title = "Star Neon",
+                type = com.kidgamer0022.supernova.model.ClipType.LIGHT,
+                colorHex = studioLight.colorHex,
+                startTimeMs = 0L,
+                durationMs = 5000L,
+                blendMode = com.kidgamer0022.supernova.model.ClipBlendMode.SCREEN,
+                lightConfig = studioLight
+            )
+        )
+        val decoded = com.kidgamer0022.supernova.data.local.ProjectJsonCodec.decode(
+            com.kidgamer0022.supernova.data.local.ProjectJsonCodec.encode(vm.currentProject.value)
+        )!!
+        val restored = decoded.findClip("light_studio_test")!!.lightConfig!!
+        assertEquals(com.kidgamer0022.supernova.model.LightPresetStyle.STAR_NEON, restored.presetStyle)
+        assertEquals(0.85f, restored.rays, 0.01f)
+        assertEquals(0.72f, restored.glowAmount, 0.01f)
+        assertEquals(0.65f, restored.falloff, 0.01f)
+        assertEquals(0.90f, restored.blendAmount, 0.01f)
+        assertEquals(4, restored.positionAnchorIndex)
+        assertEquals(com.kidgamer0022.supernova.model.LightTransitionAnim.ZOOM_BLOOM, restored.inAnimation)
+        assertEquals(com.kidgamer0022.supernova.model.LightEasingCurve.BOUNCE, restored.curveType)
+    }
+
+    @Test
+    fun testGiphyDtoMappingAndKeyDetection() {
+        val dtos = listOf(
+            com.kidgamer0022.supernova.data.remote.GiphyGifDto(
+                id = "abc123",
+                title = "Neon Glow",
+                username = "motionartist",
+                images = com.kidgamer0022.supernova.data.remote.GiphyImagesDto(
+                    fixedWidthSmall = com.kidgamer0022.supernova.data.remote.GiphyImageVariantDto(url = "https://media.giphy.com/small.gif", width = "100", height = "100"),
+                    fixedWidth = com.kidgamer0022.supernova.data.remote.GiphyImageVariantDto(url = "https://media.giphy.com/fw.gif", width = "200", height = "200"),
+                    fixedWidthStill = com.kidgamer0022.supernova.data.remote.GiphyImageVariantDto(url = "https://media.giphy.com/still.jpg", width = "200", height = "200")
+                )
+            ),
+            com.kidgamer0022.supernova.data.remote.GiphyGifDto(id = "", title = "Invalid", images = null)
+        )
+        val mapped = com.kidgamer0022.supernova.data.remote.GiphyClient.mapDtosToItems(dtos, isSticker = true)
+        assertEquals(1, mapped.size)
+        assertEquals("abc123", mapped.first().id)
+        assertTrue(mapped.first().isSticker)
+        assertEquals("https://media.giphy.com/small.gif", mapped.first().previewGifUrl)
+        assertEquals("https://media.giphy.com/fw.gif", mapped.first().fullGifUrl)
+
+        val unconfiguredClient = com.kidgamer0022.supernova.data.remote.GiphyClient(apiKeyProvider = { "GIPHY_API_KEY_DEFAULT_VALUE" })
+        assertFalse(unconfiguredClient.isApiKeyConfigured())
+        val configuredClient = com.kidgamer0022.supernova.data.remote.GiphyClient(apiKeyProvider = { "real_test_key_123" })
+        assertTrue(configuredClient.isApiKeyConfigured())
+    }
+
+    @Test
+    fun testColorGradingOpacitySerializationPipelineAndSimpleDock() {
+        val clipWithOpacity = com.kidgamer0022.supernova.model.ClipItem(
+            id = "clip_op_1",
+            trackId = "track_main",
+            title = "Graded",
+            type = com.kidgamer0022.supernova.model.ClipType.VIDEO_SAMPLE,
+            startTimeMs = 0L,
+            durationMs = 4000L,
+            colorGrading = com.kidgamer0022.supernova.model.ColorGradingSettings(opacity = 0.42f)
+        )
+        val proj = com.kidgamer0022.supernova.model.Project(
+            id = "proj_op_test",
+            title = "Opacity Test",
+            tracks = listOf(
+                com.kidgamer0022.supernova.model.Track(
+                    id = "track_main",
+                    name = "Main",
+                    type = com.kidgamer0022.supernova.model.TrackType.MAIN_VIDEO,
+                    clips = listOf(clipWithOpacity)
+                )
+            )
+        )
+
+        val encoded = com.kidgamer0022.supernova.data.local.ProjectJsonCodec.encode(proj)
+        val decoded = com.kidgamer0022.supernova.data.local.ProjectJsonCodec.decode(encoded)
+        assertNotNull(decoded)
+        val decodedClip = decoded!!.findClip("clip_op_1")!!
+        assertEquals(0.42f, decodedClip.colorGrading.opacity, 0.01f)
+
+        // HardwareRenderPipeline applies colorGrading.opacity to effectiveAlpha and culls 0f opacity
+        val pipeline = com.kidgamer0022.supernova.engine.gpu.HardwareRenderPipeline()
+        val plan = pipeline.buildFramePlan(decoded, currentTimeMs = 500L)
+        assertEquals(1, plan.layers.size)
+        assertEquals(0.42f, plan.layers.first().effectiveAlpha, 0.01f)
+
+        val culledProj = decoded.copy(
+            tracks = decoded.tracks.map { tr ->
+                tr.copy(
+                    clips = tr.clips.map { c ->
+                        c.copy(colorGrading = c.colorGrading.copy(opacity = 0f))
+                    }
+                )
+            }
+        )
+        val culledPlan = pipeline.buildFramePlan(culledProj, currentTimeMs = 500L)
+        assertEquals(0, culledPlan.layers.size)
+
+        // Simple mode dock keeps fewer clip options and places AI tools last
+        val simpleDefault = com.kidgamer0022.supernova.ui.components.EditorDockOption.forSelectionState(
+            hasSelectedClip = false,
+            isSimpleMode = true
+        )
+        assertEquals(com.kidgamer0022.supernova.ui.components.EditorDockOption.CAPTIONS, simpleDefault.last())
+        assertTrue(simpleDefault.contains(com.kidgamer0022.supernova.ui.components.EditorDockOption.TEXT))
+        assertTrue(simpleDefault.contains(com.kidgamer0022.supernova.ui.components.EditorDockOption.AUDIO))
+        assertTrue(simpleDefault.contains(com.kidgamer0022.supernova.ui.components.EditorDockOption.STICKERS))
+
+        val simpleClip = com.kidgamer0022.supernova.ui.components.EditorDockOption.forSelectionState(
+            hasSelectedClip = true,
+            isSimpleMode = true
+        )
+        assertTrue(simpleClip.size < com.kidgamer0022.supernova.ui.components.EditorDockOption.forSelectionState(true, false).size)
+        assertTrue(simpleClip.contains(com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_DELETE))
+        assertEquals(com.kidgamer0022.supernova.ui.components.EditorDockOption.REMOVE_BG, simpleClip.last())
     }
 }

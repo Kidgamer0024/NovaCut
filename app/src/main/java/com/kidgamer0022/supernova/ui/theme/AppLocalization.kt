@@ -72,6 +72,7 @@ data class AppStrings(
     val autoCaptions: String,
     val dragLockedHint: String,
     val workspaceUiMode: String = "Workspace UI Mode",
+    val uiModeSimple: String = "Simple",
     val uiModeStandard: String = "Standard",
     val uiModeProfessional: String = "Professional"
 )
@@ -127,6 +128,7 @@ fun appStringsFor(language: AppLanguage): AppStrings = when (language) {
         autoCaptions = "AI Auto Captions",
         dragLockedHint = "Move effects from Effects → Options",
         workspaceUiMode = "Workspace UI Mode",
+        uiModeSimple = "Simple",
         uiModeStandard = "Standard",
         uiModeProfessional = "Professional"
     )
@@ -180,6 +182,7 @@ fun appStringsFor(language: AppLanguage): AppStrings = when (language) {
         autoCaptions = "Subtítulos IA",
         dragLockedHint = "Mueve efectos en Efectos → Opciones",
         workspaceUiMode = "Modo de interfaz",
+        uiModeSimple = "Simple",
         uiModeStandard = "Estándar",
         uiModeProfessional = "Profesional"
     )
@@ -233,6 +236,7 @@ fun appStringsFor(language: AppLanguage): AppStrings = when (language) {
         autoCaptions = "Sous-titres IA",
         dragLockedHint = "Déplacez dans Effets → Options",
         workspaceUiMode = "Mode d'interface",
+        uiModeSimple = "Simple",
         uiModeStandard = "Standard",
         uiModeProfessional = "Professionnel"
     )
@@ -286,6 +290,7 @@ fun appStringsFor(language: AppLanguage): AppStrings = when (language) {
         autoCaptions = "KI-Untertitel",
         dragLockedHint = "Effekte in Effekte → Optionen bewegen",
         workspaceUiMode = "Arbeitsbereich-UI",
+        uiModeSimple = "Einfach",
         uiModeStandard = "Standard",
         uiModeProfessional = "Professionell"
     )
@@ -339,6 +344,7 @@ fun appStringsFor(language: AppLanguage): AppStrings = when (language) {
         autoCaptions = "Legendas IA",
         dragLockedHint = "Mova efeitos em Efeitos → Opções",
         workspaceUiMode = "Modo de interface",
+        uiModeSimple = "Simples",
         uiModeStandard = "Padrão",
         uiModeProfessional = "Profissional"
     )
@@ -392,6 +398,7 @@ fun appStringsFor(language: AppLanguage): AppStrings = when (language) {
         autoCaptions = "Sottotitoli IA",
         dragLockedHint = "Sposta effetti in Effetti → Opzioni",
         workspaceUiMode = "Modalità interfaccia",
+        uiModeSimple = "Semplice",
         uiModeStandard = "Standard",
         uiModeProfessional = "Professionale"
     )
@@ -445,6 +452,7 @@ fun appStringsFor(language: AppLanguage): AppStrings = when (language) {
         autoCaptions = "AI自動字幕",
         dragLockedHint = "エフェクト → オプションで移動できます",
         workspaceUiMode = "UIレイアウトモード",
+        uiModeSimple = "シンプル",
         uiModeStandard = "標準",
         uiModeProfessional = "プロ仕様"
     )
@@ -498,6 +506,7 @@ fun appStringsFor(language: AppLanguage): AppStrings = when (language) {
         autoCaptions = "AI 자동 자막",
         dragLockedHint = "효과 → 옵션에서 이동하세요",
         workspaceUiMode = "작업공간 UI 모드",
+        uiModeSimple = "간편 모드",
         uiModeStandard = "기본",
         uiModeProfessional = "프로페셔널"
     )
@@ -551,6 +560,7 @@ fun appStringsFor(language: AppLanguage): AppStrings = when (language) {
         autoCaptions = "AI 自动字幕",
         dragLockedHint = "请在 特效 → 选项 中移动特效",
         workspaceUiMode = "工作区界面模式",
+        uiModeSimple = "简洁",
         uiModeStandard = "标准",
         uiModeProfessional = "专业版"
     )
@@ -604,6 +614,7 @@ fun appStringsFor(language: AppLanguage): AppStrings = when (language) {
         autoCaptions = "ترجمة ذكية",
         dragLockedHint = "حرك المؤثر من المؤثرات ← الخيارات",
         workspaceUiMode = "وضع واجهة المحرر",
+        uiModeSimple = "بسيط",
         uiModeStandard = "قياسي",
         uiModeProfessional = "احترافي"
     )

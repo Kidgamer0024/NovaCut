@@ -133,6 +133,8 @@ internal fun ProfessionalInspectorCard(
     val context = LocalContext.current
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
+    val isScalePositionLocked by viewModel.isScalePositionLocked.collectAsState()
+    val isZDepthLocked by viewModel.isZDepthLocked.collectAsState()
     val strokeWidth = uiConfig.uiStyle.borderWidthDp.dp
     val elevationDp = uiConfig.uiStyle.elevationDp.dp
     var showFullTransformPad by remember { mutableStateOf(false) }
@@ -360,15 +362,19 @@ internal fun ProfessionalInspectorCard(
                                 MoveTransformPanel(
                                     selectedClip = targetClip,
                                     currentTimeMs = currentTimeMs,
-                                    onSetMoveValues = { x, y, z -> viewModel.setMovePosition(x, y, z) },
+                                    onSetMoveValues = { x, y, z -> viewModel.setMovePosition(x, y, z, respectZLock = true) },
                                     onSetRotationValue = { deg -> viewModel.setRotationValue(deg) },
                                     onSetScaleValues = { sx, sy -> viewModel.setScaleValues(sx, sy) },
                                     onSetSkewValues = { sx, sy -> viewModel.setSkewValues(sx, sy) },
                                     onToggleKeyframe = { mode -> viewModel.toggleTransformPadKeyframe(mode) },
-                                    onResetMode = { mode -> viewModel.resetTransformPadMode(mode) },
+                                    onResetMode = { mode -> viewModel.resetTransformPadMode(mode, respectZLock = true) },
                                     onOpenTimeline = { showFullTransformPad = false },
                                     modifier = Modifier.fillMaxWidth().weight(1f),
-                                    onAdjustMoveDelta = { dx, dy, dz -> viewModel.adjustMoveDelta(dx, dy, dz) },
+                                    isScalePositionLocked = isScalePositionLocked,
+                                    onToggleScalePositionLock = { viewModel.toggleScalePositionLock() },
+                                    isZDepthLocked = isZDepthLocked,
+                                    onToggleZDepthLock = { viewModel.toggleZDepthLock() },
+                                    onAdjustMoveDelta = { dx, dy, dz -> viewModel.adjustMoveDelta(dx, dy, dz, respectZLock = true) },
                                     onAdjustRotationDelta = { deltaDeg -> viewModel.adjustRotationDelta(deltaDeg) },
                                     onAdjustScaleFactor = { fx, fy, linked -> viewModel.adjustScaleFactor(fx, fy, linked) },
                                     onAdjustSkewDelta = { dSkewX, dSkewY -> viewModel.adjustSkewDelta(dSkewX, dSkewY) }
@@ -378,9 +384,9 @@ internal fun ProfessionalInspectorCard(
                             ProQuickTransformTab(
                                 targetClip = targetClip,
                                 currentTimeMs = currentTimeMs,
-                                onSetPosition = { x, y -> viewModel.setMovePosition(x, y) },
-                                onAdjustPositionDelta = { dx, dy -> viewModel.adjustMoveDelta(dx, dy) },
-                                onResetPosition = { viewModel.setMovePosition(0f, 0f, 0f) },
+                                onSetPosition = { x, y -> viewModel.setMovePosition(x, y, respectZLock = true) },
+                                onAdjustPositionDelta = { dx, dy -> viewModel.adjustMoveDelta(dx, dy, respectZLock = true) },
+                                onResetPosition = { viewModel.setMovePosition(0f, 0f, if (isZDepthLocked) null else 0f, respectZLock = true) },
                                 onSetScale = { scale -> viewModel.setScaleValues(scale, scale) },
                                 onSetRotation = { deg -> viewModel.setRotationValue(deg) },
                                 onSetOpacity = { op -> viewModel.setClipOpacity(op) },
@@ -391,6 +397,7 @@ internal fun ProfessionalInspectorCard(
                                 onUpdateShapeConfig = { clipId, cfg -> viewModel.updateShapeConfig(clipId, cfg) },
                                 onUpdateLightConfig = { clipId, cfg -> viewModel.updateLightConfig(clipId, cfg) },
                                 onUpdateBlendMode = { clipId, mode -> viewModel.updateClipBlendMode(clipId, mode) },
+                                onOpenLightStudio = { clipId -> viewModel.openLightStudioForClip(clipId) },
                                 onUpdateTextConfig = { clipId, cfg ->
                                     viewModel.selectClip(clipId)
                                     viewModel.updateClipTextConfig(cfg)
@@ -534,6 +541,7 @@ private fun ProQuickTransformTab(
     onUpdateShapeConfig: (String, ShapeConfig) -> Unit = { _, _ -> },
     onUpdateLightConfig: (String, LightConfig) -> Unit = { _, _ -> },
     onUpdateBlendMode: (String, ClipBlendMode) -> Unit = { _, _ -> },
+    onOpenLightStudio: (String) -> Unit = {},
     onUpdateTextConfig: (String, TextConfig) -> Unit = { _, _ -> }
 ) {
     val palette = studioPalette()
@@ -807,7 +815,8 @@ private fun ProQuickTransformTab(
                     lightConfig = lc,
                     blendMode = targetClip.blendMode,
                     onUpdateLightConfig = { updated -> onUpdateLightConfig(targetClip.id, updated) },
-                    onUpdateBlendMode = { mode -> onUpdateBlendMode(targetClip.id, mode) }
+                    onUpdateBlendMode = { mode -> onUpdateBlendMode(targetClip.id, mode) },
+                    onOpenLightStudio = { onOpenLightStudio(targetClip.id) }
                 )
             }
             ClipType.TEXT -> {
@@ -1699,6 +1708,15 @@ private fun ProQuickAdjustTab(
             }
         }
 
+        ProSliderWithBadge(
+            label = "Opacity",
+            value = settings.opacity.coerceIn(0f, 1f),
+            valueRange = 0f..1f,
+            badgeText = "${(settings.opacity.coerceIn(0f, 1f) * 100f).roundToInt()}%",
+            onValueChange = { onUpdateSettings(settings.copy(opacity = it.coerceIn(0f, 1f))) },
+            onBadgeClick = { onUpdateSettings(settings.copy(opacity = 1.0f)) },
+            tag = "pro_adjust_opacity"
+        )
         ProSliderWithBadge(
             label = "Exposure",
             value = settings.exposure.coerceIn(-2f, 2f),

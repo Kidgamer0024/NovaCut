@@ -24,9 +24,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,12 +37,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,14 +111,25 @@ fun MoveTransformPanel(
     onAdjustMoveDelta: ((dx: Float, dy: Float, dz: Float?) -> Unit)? = null,
     onAdjustRotationDelta: ((deltaDeg: Float) -> Unit)? = null,
     onAdjustScaleFactor: ((factorX: Float, factorY: Float, linked: Boolean) -> Unit)? = null,
-    onAdjustSkewDelta: ((dSkewX: Float, dSkewY: Float) -> Unit)? = null
+    onAdjustSkewDelta: ((dSkewX: Float, dSkewY: Float) -> Unit)? = null,
+    isScalePositionLocked: Boolean = false,
+    onToggleScalePositionLock: () -> Unit = {},
+    isZDepthLocked: Boolean = true,
+    onToggleZDepthLock: () -> Unit = {}
 ) {
     val palette = studioPalette()
     var activeMode by remember { mutableStateOf(TransformPadMode.MOVE) }
+    var inputMode by remember { mutableStateOf(TransformInputMode.DRAG) }
     var moveSubAxis by remember { mutableStateOf(MoveSubAxis.XY) }
     var isScaleLinked by remember { mutableStateOf(true) }
     var isDraggingPad by remember { mutableStateOf(false) }
     var lastTouchPos by remember { mutableStateOf<Offset?>(null) }
+
+    LaunchedEffect(isZDepthLocked) {
+        if (isZDepthLocked && moveSubAxis == MoveSubAxis.Z) {
+            moveSubAxis = MoveSubAxis.XY
+        }
+    }
 
     if (selectedClip == null) {
         Box(
@@ -157,6 +173,7 @@ fun MoveTransformPanel(
     val latestEvaluated by rememberUpdatedState(evaluated)
     val latestMode by rememberUpdatedState(activeMode)
     val latestMoveSubAxis by rememberUpdatedState(moveSubAxis)
+    val latestZDepthLocked by rememberUpdatedState(isZDepthLocked)
     val latestScaleLinked by rememberUpdatedState(isScaleLinked)
     val latestOnSetMoveValues by rememberUpdatedState(onSetMoveValues)
     val latestOnSetRotationValue by rememberUpdatedState(onSetRotationValue)
@@ -174,14 +191,15 @@ fun MoveTransformPanel(
     }
 
     val applyMoveDelta: (Float, Float, Float?) -> Unit = { dx, dy, dz ->
+        val safeDz = if (latestZDepthLocked) null else dz
         val adjust = latestAdjustMoveDelta
         if (adjust != null) {
-            adjust(dx, dy, dz)
+            adjust(dx, dy, safeDz)
         } else {
             val cur = workingTransform.value
             val nextX = AnimatableProperty.POSITION_X.sanitizeValue(cur.positionX + dx)
             val nextY = AnimatableProperty.POSITION_Y.sanitizeValue(cur.positionY + dy)
-            val nextZ = dz?.let { AnimatableProperty.POSITION_Z.sanitizeValue(cur.positionZ + it) }
+            val nextZ = safeDz?.let { AnimatableProperty.POSITION_Z.sanitizeValue(cur.positionZ + it) }
             workingTransform.value = cur.copy(
                 positionX = nextX,
                 positionY = nextY,
@@ -258,174 +276,288 @@ fun MoveTransformPanel(
             .background(Color.Transparent)
             .testTag("move_transform_panel")
     ) {
-        // Left Area: Bracketed Touch Slide Pad + Readouts + Bottom Actions
-        Box(
+        // Left Area: [Slider | Drag | Movement] Mode Bar + Active Body + Bottom Actions
+        Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
-                .drawBehind {
-                    drawCornerBracketsAndGuide(
-                        bracketColor = if (isDraggingPad) palette.accentPrimary else palette.textMuted.copy(alpha = 0.55f),
-                        guideColor = palette.divider.copy(alpha = 0.55f),
-                        accentGlow = palette.accentPrimary,
-                        touchPos = if (isDraggingPad) lastTouchPos else null,
-                        activeMode = activeMode,
-                        transform = latestEvaluated
-                    )
-                }
-                .pointerInput(selectedClip.id) {
-                    detectDragGestures(
-                        onDragStart = { startOffset ->
-                            workingTransform.value = latestEvaluated
-                            isDraggingPad = true
-                            lastTouchPos = startOffset
-                        },
-                        onDragEnd = {
-                            isDraggingPad = false
-                            lastTouchPos = null
-                        },
-                        onDragCancel = {
-                            isDraggingPad = false
-                            lastTouchPos = null
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            lastTouchPos = change.position
-                            when (latestMode) {
-                                TransformPadMode.MOVE -> {
-                                    if (latestMoveSubAxis == MoveSubAxis.Z) {
-                                        val deltaZ = (dragAmount.x - dragAmount.y) * 0.85f
-                                        applyMoveDelta(0f, 0f, deltaZ)
-                                    } else {
-                                        applyMoveDelta(dragAmount.x, dragAmount.y, null)
-                                    }
-                                }
-                                TransformPadMode.ROTATE -> {
-                                    val deltaDeg = dragAmount.x * 0.45f - dragAmount.y * 0.18f
-                                    applyRotationDelta(deltaDeg)
-                                }
-                                TransformPadMode.SCALE -> {
-                                    if (latestScaleLinked) {
-                                        val factor = exp((dragAmount.x - dragAmount.y) * 0.0042f)
-                                        applyScaleFactor(factor, factor, true)
-                                    } else {
-                                        val fx = exp(dragAmount.x * 0.005f)
-                                        val fy = exp(-dragAmount.y * 0.005f)
-                                        applyScaleFactor(fx, fy, false)
-                                    }
-                                }
-                                TransformPadMode.SKEW -> {
-                                    applySkewDelta(dragAmount.x * 0.18f, -dragAmount.y * 0.18f)
-                                }
-                            }
-                        }
-                    )
-                }
-                .testTag("move_transform_slide_pad")
         ) {
-            // Top Numeric Readout Pills (exact dual/single pill structure from screenshot, themed via palette)
-            Box(
+            // Top [Slider] [Drag] [Movement] Input Mode Switcher
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .padding(top = 8.dp, start = 14.dp, end = 14.dp),
-                contentAlignment = Alignment.Center
+                    .background(palette.surface.copy(alpha = 0.92f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                when (activeMode) {
-                    TransformPadMode.MOVE -> {
-                        MoveReadoutBar(
-                            posX = evaluated.positionX,
-                            posY = evaluated.positionY,
-                            posZ = evaluated.positionZ,
-                            activeSubAxis = moveSubAxis,
-                            onSelectSubAxis = { moveSubAxis = it },
-                            onScrubZ = { deltaZ ->
-                                applyMoveDelta(0f, 0f, deltaZ)
-                            }
-                        )
+                TransformInputMode.entries.forEach { mode ->
+                    val isSel = inputMode == mode
+                    Surface(
+                        color = if (isSel) palette.accentContainer else palette.surfaceVariant,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, if (isSel) palette.accentPrimary else palette.border),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Tab) { inputMode = mode }
+                            .testTag("transform_input_${mode.name.lowercase()}")
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = mode.label,
+                                color = if (isSel) palette.accentPrimary else palette.textSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
                     }
-                    TransformPadMode.ROTATE -> {
-                        RotateReadoutBar(
-                            rotationDeg = evaluated.rotation,
-                            onStepRotation = { delta ->
-                                applyRotationDelta(delta)
-                            },
-                            onScrubRotation = { delta ->
-                                applyRotationDelta(delta)
-                            }
-                        )
-                    }
-                    TransformPadMode.SCALE -> {
-                        ScaleReadoutBar(
-                            scaleX = evaluated.scaleX,
-                            scaleY = evaluated.scaleY,
-                            isLinked = isScaleLinked,
-                            onToggleLinked = {
+                }
+            }
+            HorizontalDivider(color = palette.divider, thickness = 1.dp)
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when (inputMode) {
+                    TransformInputMode.SLIDER -> {
+                        TransformSliderModeContent(
+                            activeMode = activeMode,
+                            transform = evaluated,
+                            isScaleLinked = isScaleLinked,
+                            onToggleScaleLinked = {
                                 val nextLinked = !isScaleLinked
                                 isScaleLinked = nextLinked
                                 if (nextLinked) {
                                     onSetScaleValues(evaluated.scaleX, evaluated.scaleX)
                                 }
                             },
-                            onScrubScaleX = { dx ->
-                                val fx = exp(dx * 0.005f)
-                                applyScaleFactor(fx, if (latestScaleLinked) fx else 1f, latestScaleLinked)
+                            isScalePositionLocked = isScalePositionLocked,
+                            onToggleScalePositionLock = onToggleScalePositionLock,
+                            isZDepthLocked = isZDepthLocked,
+                            onToggleZDepthLock = onToggleZDepthLock,
+                            onSetMoveValues = { x, y, z ->
+                                onSetMoveValues(x, y, if (isZDepthLocked) null else z)
                             },
-                            onScrubScaleY = { dx ->
-                                val fy = exp(dx * 0.005f)
-                                applyScaleFactor(if (latestScaleLinked) fy else 1f, fy, latestScaleLinked)
-                            }
+                            onSetRotationValue = onSetRotationValue,
+                            onSetScaleValues = onSetScaleValues,
+                            onSetSkewValues = onSetSkewValues,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
-                    TransformPadMode.SKEW -> {
-                        SkewReadoutBar(
-                            skewX = evaluated.skewX,
-                            skewY = evaluated.skewY,
-                            onScrubSkewX = { dx ->
-                                applySkewDelta(dx * 0.2f, 0f)
+
+                    TransformInputMode.MOVEMENT -> {
+                        TransformMovementModeContent(
+                            activeMode = activeMode,
+                            transform = evaluated,
+                            isScaleLinked = isScaleLinked,
+                            onToggleScaleLinked = {
+                                val nextLinked = !isScaleLinked
+                                isScaleLinked = nextLinked
+                                if (nextLinked) {
+                                    onSetScaleValues(evaluated.scaleX, evaluated.scaleX)
+                                }
                             },
-                            onScrubSkewY = { dx ->
-                                applySkewDelta(0f, dx * 0.2f)
-                            }
+                            isScalePositionLocked = isScalePositionLocked,
+                            onToggleScalePositionLock = onToggleScalePositionLock,
+                            isZDepthLocked = isZDepthLocked,
+                            onToggleZDepthLock = onToggleZDepthLock,
+                            onApplyMoveDelta = { dx, dy, dz -> applyMoveDelta(dx, dy, dz) },
+                            onResetMoveXY = { onSetMoveValues(0f, 0f, null) },
+                            onApplyRotationDelta = { dDeg -> applyRotationDelta(dDeg) },
+                            onResetRotation = { onSetRotationValue(0f) },
+                            onApplyScaleFactor = { fx, fy, linked -> applyScaleFactor(fx, fy, linked) },
+                            onResetScale = { onSetScaleValues(1.0f, 1.0f) },
+                            onApplySkewDelta = { dsx, dsy -> applySkewDelta(dsx, dsy) },
+                            onResetSkew = { onSetSkewValues(0f, 0f) },
+                            modifier = Modifier.fillMaxSize()
                         )
+                    }
+
+                    TransformInputMode.DRAG -> {
+                        // Bracketed Touch Slide Pad + Numeric Readout Pills
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 4.dp)
+                                .drawBehind {
+                                    drawCornerBracketsAndGuide(
+                                        bracketColor = if (isDraggingPad) palette.accentPrimary else palette.textMuted.copy(alpha = 0.55f),
+                                        guideColor = palette.divider.copy(alpha = 0.55f),
+                                        accentGlow = palette.accentPrimary,
+                                        touchPos = if (isDraggingPad) lastTouchPos else null,
+                                        activeMode = activeMode,
+                                        transform = latestEvaluated
+                                    )
+                                }
+                                .pointerInput(selectedClip.id) {
+                                    detectDragGestures(
+                                        onDragStart = { startOffset ->
+                                            workingTransform.value = latestEvaluated
+                                            isDraggingPad = true
+                                            lastTouchPos = startOffset
+                                        },
+                                        onDragEnd = {
+                                            isDraggingPad = false
+                                            lastTouchPos = null
+                                        },
+                                        onDragCancel = {
+                                            isDraggingPad = false
+                                            lastTouchPos = null
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            lastTouchPos = change.position
+                                            when (latestMode) {
+                                                TransformPadMode.MOVE -> {
+                                                    if (latestMoveSubAxis == MoveSubAxis.Z && !latestZDepthLocked) {
+                                                        val deltaZ = (dragAmount.x - dragAmount.y) * 0.85f
+                                                        applyMoveDelta(0f, 0f, deltaZ)
+                                                    } else {
+                                                        applyMoveDelta(dragAmount.x, dragAmount.y, null)
+                                                    }
+                                                }
+                                                TransformPadMode.ROTATE -> {
+                                                    val deltaDeg = dragAmount.x * 0.45f - dragAmount.y * 0.18f
+                                                    applyRotationDelta(deltaDeg)
+                                                }
+                                                TransformPadMode.SCALE -> {
+                                                    if (latestScaleLinked) {
+                                                        val factor = exp((dragAmount.x - dragAmount.y) * 0.0042f)
+                                                        applyScaleFactor(factor, factor, true)
+                                                    } else {
+                                                        val fx = exp(dragAmount.x * 0.005f)
+                                                        val fy = exp(-dragAmount.y * 0.005f)
+                                                        applyScaleFactor(fx, fy, false)
+                                                    }
+                                                }
+                                                TransformPadMode.SKEW -> {
+                                                    applySkewDelta(dragAmount.x * 0.18f, -dragAmount.y * 0.18f)
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                                .testTag("move_transform_slide_pad")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 6.dp, start = 10.dp, end = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when (activeMode) {
+                                    TransformPadMode.MOVE -> {
+                                        MoveReadoutBar(
+                                            posX = evaluated.positionX,
+                                            posY = evaluated.positionY,
+                                            posZ = evaluated.positionZ,
+                                            activeSubAxis = moveSubAxis,
+                                            isZDepthLocked = isZDepthLocked,
+                                            onToggleZDepthLock = onToggleZDepthLock,
+                                            onSelectSubAxis = { axis ->
+                                                moveSubAxis = if (isZDepthLocked) MoveSubAxis.XY else axis
+                                            },
+                                            onScrubZ = { deltaZ ->
+                                                if (!isZDepthLocked) {
+                                                    applyMoveDelta(0f, 0f, deltaZ)
+                                                }
+                                            }
+                                        )
+                                    }
+                                    TransformPadMode.ROTATE -> {
+                                        RotateReadoutBar(
+                                            rotationDeg = evaluated.rotation,
+                                            onStepRotation = { delta ->
+                                                applyRotationDelta(delta)
+                                            },
+                                            onScrubRotation = { delta ->
+                                                applyRotationDelta(delta)
+                                            }
+                                        )
+                                    }
+                                    TransformPadMode.SCALE -> {
+                                        ScaleReadoutBar(
+                                            scaleX = evaluated.scaleX,
+                                            scaleY = evaluated.scaleY,
+                                            isLinked = isScaleLinked,
+                                            isPositionLocked = isScalePositionLocked,
+                                            onToggleLinked = {
+                                                val nextLinked = !isScaleLinked
+                                                isScaleLinked = nextLinked
+                                                if (nextLinked) {
+                                                    onSetScaleValues(evaluated.scaleX, evaluated.scaleX)
+                                                }
+                                            },
+                                            onTogglePositionLock = onToggleScalePositionLock,
+                                            onScrubScaleX = { dx ->
+                                                val fx = exp(dx * 0.005f)
+                                                applyScaleFactor(fx, if (latestScaleLinked) fx else 1f, latestScaleLinked)
+                                            },
+                                            onScrubScaleY = { dx ->
+                                                val fy = exp(dx * 0.005f)
+                                                applyScaleFactor(if (latestScaleLinked) fy else 1f, fy, latestScaleLinked)
+                                            }
+                                        )
+                                    }
+                                    TransformPadMode.SKEW -> {
+                                        SkewReadoutBar(
+                                            skewX = evaluated.skewX,
+                                            skewY = evaluated.skewY,
+                                            onScrubSkewX = { dx ->
+                                                applySkewDelta(dx * 0.2f, 0f)
+                                            },
+                                            onScrubSkewY = { dx ->
+                                                applySkewDelta(0f, dx * 0.2f)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            val centerHint = when (activeMode) {
+                                TransformPadMode.MOVE -> if (moveSubAxis == MoveSubAxis.Z && !isZDepthLocked) {
+                                    "Slide here to adjust layer depth (Z)"
+                                } else {
+                                    "Slide here to move the layer"
+                                }
+                                TransformPadMode.ROTATE -> "Slide here to rotate the layer"
+                                TransformPadMode.SCALE -> when {
+                                    isScalePositionLocked && isScaleLinked -> "Slide to scale (position locked)"
+                                    isScaleLinked -> "Slide here to scale the layer"
+                                    else -> "Slide horizontally (X) or vertically (Y) to stretch"
+                                }
+                                TransformPadMode.SKEW -> "Slide here to transform & skew the layer"
+                            }
+                            Text(
+                                text = centerHint,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontStyle = FontStyle.Italic,
+                                    letterSpacing = 0.3.sp
+                                ),
+                                color = if (isDraggingPad) palette.accentPrimary.copy(alpha = 0.9f) else palette.textMuted.copy(alpha = 0.78f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(horizontal = 24.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            // Center Slide Hint Label
-            val centerHint = when (activeMode) {
-                TransformPadMode.MOVE -> if (moveSubAxis == MoveSubAxis.Z) {
-                    "Slide here to adjust layer depth (Z)"
-                } else {
-                    "Slide here to move the layer"
-                }
-                TransformPadMode.ROTATE -> "Slide here to rotate the layer"
-                TransformPadMode.SCALE -> if (isScaleLinked) {
-                    "Slide here to scale the layer"
-                } else {
-                    "Slide horizontally (X) or vertically (Y) to stretch"
-                }
-                TransformPadMode.SKEW -> "Slide here to transform & skew the layer"
-            }
-            Text(
-                text = centerHint,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontStyle = FontStyle.Italic,
-                    letterSpacing = 0.3.sp
-                ),
-                color = if (isDraggingPad) palette.accentPrimary.copy(alpha = 0.9f) else palette.textMuted.copy(alpha = 0.78f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 24.dp)
-            )
-
-            // Bottom Subtle Layer Tag + Keyframe + Reset Controls inside Pad
+            // Bottom Layer Tag + Keyframe + Reset Controls (always accessible across Slider/Drag/Movement)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -433,7 +565,8 @@ fun MoveTransformPanel(
                 Surface(
                     color = palette.surface.copy(alpha = 0.86f),
                     shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.7f))
+                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.7f)),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Text(
                         text = "${selectedClip.title} • ${activeMode.label}",
@@ -445,6 +578,8 @@ fun MoveTransformPanel(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
                 }
+
+                Spacer(modifier = Modifier.width(6.dp))
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -578,16 +713,19 @@ private fun MoveReadoutBar(
     posY: Float,
     posZ: Float,
     activeSubAxis: MoveSubAxis,
+    isZDepthLocked: Boolean,
+    onToggleZDepthLock: () -> Unit,
     onSelectSubAxis: (MoveSubAxis) -> Unit,
     onScrubZ: (Float) -> Unit
 ) {
     val palette = studioPalette()
     val xyActive = activeSubAxis == MoveSubAxis.XY
-    val zActive = activeSubAxis == MoveSubAxis.Z
+    val zActive = activeSubAxis == MoveSubAxis.Z && !isZDepthLocked
     val latestOnScrubZ by rememberUpdatedState(onScrubZ)
+    val latestZLocked by rememberUpdatedState(isZDepthLocked)
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Top
     ) {
         // Dual pill [ x , y ]
@@ -605,21 +743,21 @@ private fun MoveReadoutBar(
                     .testTag("move_xy_pill")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = String.format(Locale.US, "%.2f", posX),
                         color = if (xyActive) palette.accentPrimary else palette.textPrimary,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
                         text = String.format(Locale.US, "%.2f", posY),
                         color = if (xyActive) palette.accentPrimary else palette.textPrimary,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -627,7 +765,7 @@ private fun MoveReadoutBar(
             }
             Spacer(modifier = Modifier.height(3.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(42.dp),
+                horizontalArrangement = Arrangement.spacedBy(38.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("x", color = if (xyActive) palette.accentPrimary else palette.textMuted, fontSize = 11.sp, fontStyle = FontStyle.Italic)
@@ -635,7 +773,7 @@ private fun MoveReadoutBar(
             }
         }
 
-        // Single pill [ z ] (tap to switch pad to Z, or drag horizontally directly on Z pill)
+        // Single pill [ z ] (only interactive when unlocked)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Surface(
                 color = if (zActive) palette.surfaceVariant else palette.surface,
@@ -645,12 +783,17 @@ private fun MoveReadoutBar(
                     if (zActive) palette.accentPrimary.copy(alpha = 0.55f) else palette.border
                 ),
                 modifier = Modifier
+                    .alpha(if (isZDepthLocked) 0.55f else 1f)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { onSelectSubAxis(if (zActive) MoveSubAxis.XY else MoveSubAxis.Z) }
-                    .pointerInput(Unit) {
+                    .clickable(enabled = !isZDepthLocked) {
+                        onSelectSubAxis(if (zActive) MoveSubAxis.XY else MoveSubAxis.Z)
+                    }
+                    .pointerInput(isZDepthLocked) {
                         detectHorizontalDragGestures { change, dragAmount ->
-                            change.consume()
-                            latestOnScrubZ(dragAmount)
+                            if (!latestZLocked) {
+                                change.consume()
+                                latestOnScrubZ(dragAmount)
+                            }
                         }
                     }
                     .testTag("move_z_pill")
@@ -658,14 +801,46 @@ private fun MoveReadoutBar(
                 Text(
                     text = String.format(Locale.US, "%.2f", posZ),
                     color = if (zActive) palette.accentPrimary else palette.textPrimary,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
             Spacer(modifier = Modifier.height(3.dp))
-            Text("z", color = if (zActive) palette.accentPrimary else palette.textMuted, fontSize = 11.sp, fontStyle = FontStyle.Italic)
+            Text(
+                text = if (isZDepthLocked) "z locked" else "z",
+                color = if (zActive) palette.accentPrimary else palette.textMuted,
+                fontSize = 10.sp,
+                fontStyle = FontStyle.Italic
+            )
+        }
+
+        // Lock / Unlock Z layer depth button
+        Surface(
+            color = if (isZDepthLocked) palette.accentContainer else palette.surfaceVariant,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(
+                1.dp,
+                if (isZDepthLocked) palette.accentPrimary else palette.border
+            ),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Switch) { onToggleZDepthLock() }
+                .testTag("move_z_lock_toggle")
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isZDepthLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                    contentDescription = if (isZDepthLocked) "Unlock Z layer depth movement" else "Lock Z layer depth movement",
+                    tint = if (isZDepthLocked) palette.accentPrimary else palette.textSecondary,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
         }
     }
 }
@@ -750,7 +925,9 @@ private fun ScaleReadoutBar(
     scaleX: Float,
     scaleY: Float,
     isLinked: Boolean,
+    isPositionLocked: Boolean,
     onToggleLinked: () -> Unit,
+    onTogglePositionLock: () -> Unit,
     onScrubScaleX: (Float) -> Unit,
     onScrubScaleY: (Float) -> Unit
 ) {
@@ -758,7 +935,7 @@ private fun ScaleReadoutBar(
     val latestOnScrubScaleX by rememberUpdatedState(onScrubScaleX)
     val latestOnScrubScaleY by rememberUpdatedState(onScrubScaleY)
     Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.Top
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -778,10 +955,10 @@ private fun ScaleReadoutBar(
                 Text(
                     text = String.format(Locale.US, "%.2fx", scaleX),
                     color = palette.accentPrimary,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
             Spacer(modifier = Modifier.height(3.dp))
@@ -793,6 +970,7 @@ private fun ScaleReadoutBar(
             shape = RoundedCornerShape(8.dp),
             border = BorderStroke(1.dp, if (isLinked) palette.accentPrimary else palette.border),
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(8.dp))
                 .clickable(role = Role.Switch) { onToggleLinked() }
                 .testTag("scale_link_toggle")
@@ -824,14 +1002,54 @@ private fun ScaleReadoutBar(
                 Text(
                     text = String.format(Locale.US, "%.2fx", scaleY),
                     color = palette.accentPrimary,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
             Spacer(modifier = Modifier.height(3.dp))
             Text("y", color = palette.accentPrimary, fontSize = 11.sp, fontStyle = FontStyle.Italic)
+        }
+
+        // Lock position during scaling toggle button
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(
+                color = if (isPositionLocked) palette.accentContainer else palette.surfaceVariant,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, if (isPositionLocked) palette.accentPrimary else palette.border),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Switch) { onTogglePositionLock() }
+                    .testTag("scale_position_lock_toggle")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isPositionLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = if (isPositionLocked) "Position Locked During Scaling" else "Lock Position During Scaling",
+                        tint = if (isPositionLocked) palette.accentPrimary else palette.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Pos",
+                        color = if (isPositionLocked) palette.accentPrimary else palette.textSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = if (isPositionLocked) "locked" else "free",
+                color = if (isPositionLocked) palette.accentPrimary else palette.textMuted,
+                fontSize = 10.sp,
+                fontStyle = FontStyle.Italic
+            )
         }
     }
 }

@@ -469,11 +469,12 @@ fun StudioSettingsContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("settings_ui_mode_row"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             EditorUiMode.entries.forEach { mode ->
                 val isSelected = settings.editorUiMode == mode
                 val displayTitle = when (mode) {
+                    EditorUiMode.SIMPLE -> strings.uiModeSimple
                     EditorUiMode.STANDARD -> strings.uiModeStandard
                     EditorUiMode.PROFESSIONAL -> strings.uiModeProfessional
                 }
@@ -492,14 +493,14 @@ fun StudioSettingsContent(
                         .testTag("settings_ui_mode_${mode.name.lowercase()}")
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
                             text = displayTitle,
                             color = if (isSelected) palette.onAccentContainer else palette.textPrimary,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

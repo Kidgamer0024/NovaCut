@@ -21,10 +21,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Title
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,19 +65,20 @@ enum class EditorDockOption(
     // Shared always-visible dock button
     ADD("add", alwaysShown = true),
 
-    // Default dock (when no clip is selected)
+    // Default dock (when no clip is selected) - AI Auto Captions placed last
     EDIT("edit"),
     EFFECTS("effects"),
-    CAPTIONS("captions"),
     FILTERS("filters"),
+    CAPTIONS("captions"),
 
-    // Clip-selected dock (when a clip is selected on the timeline)
+    // Dedicated Simple Mode top-level creation actions
+    TEXT("text"),
+    AUDIO("audio"),
+    STICKERS("stickers"),
+
+    // Clip-selected dock (when a clip is selected on the timeline) - standard tools first, AI tools last
     LAYOUT("layout", clipSelectedOnly = true),
-    REMOVE_BG("remove_bg", clipSelectedOnly = true),
     SPLIT_PARTS("split_parts", clipSelectedOnly = true),
-    UPSCALE("upscale", clipSelectedOnly = true),
-    COLORIZE("colorize", clipSelectedOnly = true),
-    DEPTH_CLOUD("depth_cloud", clipSelectedOnly = true),
     CLIP_SPLIT("clip_split", clipSelectedOnly = true),
     CLIP_TRANSFORM("clip_transform", clipSelectedOnly = true),
     CLIP_LAYER_UP("clip_layer_up", clipSelectedOnly = true),
@@ -90,11 +94,79 @@ enum class EditorDockOption(
     CLIP_FREEZE("clip_freeze", clipSelectedOnly = true),
     CLIP_REVERSE("clip_reverse", clipSelectedOnly = true),
     LINK("link", clipSelectedOnly = true),
-    CLIP_UNLINK("clip_unlink", clipSelectedOnly = true);
+    CLIP_UNLINK("clip_unlink", clipSelectedOnly = true),
+
+    // AI-assisted features placed last on the bottom row
+    REMOVE_BG("remove_bg", clipSelectedOnly = true),
+    UPSCALE("upscale", clipSelectedOnly = true),
+    COLORIZE("colorize", clipSelectedOnly = true),
+    DEPTH_CLOUD("depth_cloud", clipSelectedOnly = true);
 
     companion object {
-        fun forSelectionState(hasSelectedClip: Boolean): List<EditorDockOption> {
-            return entries.filter { it.alwaysShown || it.clipSelectedOnly == hasSelectedClip }
+        private val standardDefaultOrder = listOf(
+            ADD,
+            EDIT,
+            EFFECTS,
+            FILTERS,
+            CAPTIONS
+        )
+
+        private val standardClipSelectedOrder = listOf(
+            ADD,
+            LAYOUT,
+            SPLIT_PARTS,
+            CLIP_SPLIT,
+            CLIP_TRANSFORM,
+            CLIP_LAYER_UP,
+            CLIP_VOLUME,
+            CLIP_ANIMATIONS,
+            CLIP_EFFECTS,
+            CLIP_DELETE,
+            CLIP_SPEED,
+            CLIP_BEATS,
+            CLIP_CROP,
+            CLIP_DUPLICATE,
+            CLIP_REPLACE,
+            CLIP_FREEZE,
+            CLIP_REVERSE,
+            LINK,
+            CLIP_UNLINK,
+            REMOVE_BG,
+            UPSCALE,
+            COLORIZE,
+            DEPTH_CLOUD
+        )
+
+        private val simpleDefaultOrder = listOf(
+            ADD,
+            TEXT,
+            AUDIO,
+            STICKERS,
+            FILTERS,
+            EFFECTS,
+            CAPTIONS
+        )
+
+        private val simpleClipSelectedOrder = listOf(
+            ADD,
+            CLIP_SPLIT,
+            CLIP_TRANSFORM,
+            CLIP_VOLUME,
+            CLIP_SPEED,
+            FILTERS,
+            CLIP_CROP,
+            CLIP_DELETE,
+            REMOVE_BG
+        )
+
+        fun forSelectionState(
+            hasSelectedClip: Boolean,
+            isSimpleMode: Boolean = false
+        ): List<EditorDockOption> {
+            if (isSimpleMode) {
+                return if (hasSelectedClip) simpleClipSelectedOrder else simpleDefaultOrder
+            }
+            return if (hasSelectedClip) standardClipSelectedOrder else standardDefaultOrder
         }
     }
 }
@@ -107,10 +179,11 @@ fun EditorBottomBar(
     isTransformActive: Boolean = false,
     is4kUpscaled: Boolean,
     isAiProcessing: Boolean,
+    isSimpleMode: Boolean = false,
     onOptionClick: (EditorDockOption) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val options = EditorDockOption.forSelectionState(hasSelectedClip)
+    val options = EditorDockOption.forSelectionState(hasSelectedClip, isSimpleMode = isSimpleMode)
     val palette = studioPalette()
     val dockBackground = palette.dockBg
     val dockIconSlate = palette.dockForeground.copy(alpha = 0.78f)
@@ -261,6 +334,33 @@ fun EditorBottomBar(
                             ) { glyphColor ->
                                 FiltersVennGlyph(color = glyphColor, modifier = Modifier.size(22.dp))
                             }
+                        }
+                        EditorDockOption.TEXT -> {
+                            StandardDockItem(
+                                tag = option.tag,
+                                label = stringResource(R.string.dock_text),
+                                icon = Icons.Default.Title,
+                                tint = dockIconSlate,
+                                onClick = { onOptionClick(option) }
+                            )
+                        }
+                        EditorDockOption.AUDIO -> {
+                            StandardDockItem(
+                                tag = option.tag,
+                                label = stringResource(R.string.dock_audio),
+                                icon = Icons.Default.MusicNote,
+                                tint = dockIconSlate,
+                                onClick = { onOptionClick(option) }
+                            )
+                        }
+                        EditorDockOption.STICKERS -> {
+                            StandardDockItem(
+                                tag = option.tag,
+                                label = stringResource(R.string.dock_stickers),
+                                icon = Icons.Default.EmojiEmotions,
+                                tint = dockIconSlate,
+                                onClick = { onOptionClick(option) }
+                            )
                         }
                         EditorDockOption.CLIP_SPLIT -> {
                             CustomGlyphDockItem(

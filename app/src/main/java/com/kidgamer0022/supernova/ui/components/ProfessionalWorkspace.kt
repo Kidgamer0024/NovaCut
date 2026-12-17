@@ -576,7 +576,7 @@ fun ProfessionalWorkspace(
                         openInspectorSection(ProInspectorSection.EFFECT)
                         viewModel.openEffectLibraryCategory("All")
                     },
-                    onElementClick = { viewModel.openAddLayerOnTab(AddLayerTab.ELEMENT) },
+                    onElementClick = { viewModel.openAddLayerWithSideTool(AddSidePanelTool.LIGHT_PICKER) },
                     onNullClick = {
                         viewModel.createQuickNullClip()
                         openInspectorSection(ProInspectorSection.TRANSFORM)

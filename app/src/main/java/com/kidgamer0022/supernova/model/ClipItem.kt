@@ -252,6 +252,102 @@ enum class LightType(val label: String) {
     AMBIENT("Ambient Wash")
 }
 
+enum class LightCategory(val label: String) {
+    ALL("All"),
+    LENS("Lens"),
+    GLOW("Glow"),
+    BEAM("Beam"),
+    FLASH("Flash"),
+    OTHERS("Others")
+}
+
+enum class LightPresetStyle(
+    val label: String,
+    val category: LightCategory,
+    val legacyType: LightType,
+    val defaultRadius: Float = 230f,
+    val defaultRays: Float = 0.75f,
+    val defaultGlow: Float = 0.60f,
+    val defaultFalloff: Float = 0.80f,
+    val defaultAngle: Float = 45f,
+    val defaultSpread: Float = 55f
+) {
+    LENS_FLARE("Lens Flare", LightCategory.LENS, LightType.POINT, 230f, 0.75f, 0.60f, 0.80f, 0f, 50f),
+    GLOW("Glow", LightCategory.GLOW, LightType.POINT, 220f, 0.0f, 0.90f, 0.78f, 0f, 60f),
+    LIGHT_BEAM("Light Beam", LightCategory.BEAM, LightType.SUNBEAM, 260f, 0.86f, 0.52f, 0.82f, 0f, 36f),
+    STAR_LIGHT("Star Light", LightCategory.LENS, LightType.POINT, 230f, 0.95f, 0.64f, 0.82f, 22f, 45f),
+    LENS_FLARE_2("Lens Flare 2", LightCategory.LENS, LightType.LIGHT_LEAK, 240f, 0.68f, 0.56f, 0.76f, 40f, 48f),
+    SPOTLIGHT("Spotlight", LightCategory.BEAM, LightType.SPOTLIGHT, 250f, 0.45f, 0.50f, 0.76f, 90f, 52f),
+    STAGE_LIGHT("Stage Light", LightCategory.BEAM, LightType.SPOTLIGHT, 260f, 0.68f, 0.55f, 0.74f, 122f, 34f),
+    LIGHT_RAYS("Light Rays", LightCategory.BEAM, LightType.SUNBEAM, 270f, 0.92f, 0.48f, 0.75f, 90f, 66f),
+    LIGHT_HAZE("Light Haze", LightCategory.GLOW, LightType.LIGHT_LEAK, 280f, 0.15f, 0.86f, 0.66f, 0f, 70f),
+    AMBIENT_LIGHT("Ambient Light", LightCategory.GLOW, LightType.AMBIENT, 290f, 0.12f, 0.88f, 0.64f, 90f, 88f),
+    LIGHT_RING("Light Ring", LightCategory.OTHERS, LightType.POINT, 220f, 0.10f, 0.82f, 0.80f, 0f, 60f),
+    CIRCLE_LIGHT("Circle Light", LightCategory.OTHERS, LightType.POINT, 210f, 0.05f, 0.58f, 0.85f, 0f, 60f),
+    HEART_LIGHT("Heart Light", LightCategory.OTHERS, LightType.POINT, 200f, 0.05f, 0.66f, 0.85f, 0f, 60f),
+    STAR_NEON("Star Neon", LightCategory.OTHERS, LightType.POINT, 210f, 0.15f, 0.72f, 0.85f, 0f, 60f),
+    FRAME_LIGHT("Frame Light", LightCategory.OTHERS, LightType.POINT, 220f, 0.10f, 0.66f, 0.85f, 0f, 60f),
+    LIGHT_STREAKS("Light Streaks", LightCategory.BEAM, LightType.SUNBEAM, 270f, 0.90f, 0.52f, 0.78f, 0f, 44f),
+    SPARKLES("Sparkles", LightCategory.FLASH, LightType.POINT, 230f, 0.85f, 0.62f, 0.80f, 0f, 60f),
+    LIGHT_PARTICLES("Light Particles", LightCategory.FLASH, LightType.POINT, 240f, 0.40f, 0.74f, 0.76f, 0f, 60f),
+    BOKEH("Bokeh", LightCategory.FLASH, LightType.AMBIENT, 250f, 0.12f, 0.85f, 0.72f, 0f, 60f),
+    VIGNETTE("Vignette", LightCategory.GLOW, LightType.AMBIENT, 260f, 0.05f, 0.82f, 0.70f, 0f, 60f);
+
+    fun toDefaultConfig(colorHex: Long = 0xFFFFFFFFL): LightConfig = LightConfig(
+        type = legacyType,
+        presetStyle = this,
+        colorHex = colorHex,
+        intensity = 1.0f,
+        rays = defaultRays,
+        glowAmount = defaultGlow,
+        radius = defaultRadius,
+        falloff = defaultFalloff,
+        angleDegrees = defaultAngle,
+        coneSpreadDegrees = defaultSpread,
+        feather = defaultFalloff,
+        blendAmount = 1.0f,
+        positionAnchorIndex = 1,
+        inAnimation = LightTransitionAnim.FADE_IN,
+        outAnimation = LightTransitionAnim.FADE_OUT,
+        animDurationSec = 0.5f,
+        curveType = LightEasingCurve.EASE_IN_OUT,
+        blendAdd = true
+    )
+}
+
+enum class LightTransitionAnim(val label: String) {
+    NONE("None"),
+    FADE_IN("Fade In"),
+    FADE_OUT("Fade Out"),
+    PULSE("Pulse"),
+    ZOOM_BLOOM("Bloom"),
+    FLICKER("Flicker"),
+    SWEEP("Sweep")
+}
+
+enum class LightEasingCurve(val label: String) {
+    LINEAR("Linear"),
+    EASE_IN("Ease In"),
+    EASE_OUT("Ease Out"),
+    EASE_IN_OUT("Ease In-Out"),
+    BOUNCE("Bounce");
+
+    fun evaluate(t: Float): Float {
+        val u = t.coerceIn(0f, 1f)
+        return when (this) {
+            LINEAR -> u
+            EASE_IN -> u * u
+            EASE_OUT -> 1f - (1f - u) * (1f - u)
+            EASE_IN_OUT -> u * u * (3f - 2f * u)
+            BOUNCE -> {
+                val overshoot = 1.35f
+                val s = u - 1f
+                1f + s * s * ((overshoot + 1f) * s + overshoot)
+            }
+        }.coerceIn(0f, 1.25f)
+    }
+}
+
 data class LightConfig(
     val type: LightType = LightType.POINT,
     val colorHex: Long = 0xFFFFB020,
@@ -262,7 +358,17 @@ data class LightConfig(
     val feather: Float = 0.65f,
     val pulsing: Boolean = false,
     val pulseSpeed: Float = 1.0f,
-    val blendAdd: Boolean = true
+    val blendAdd: Boolean = true,
+    val presetStyle: LightPresetStyle = LightPresetStyle.LENS_FLARE,
+    val rays: Float = 0.75f,
+    val glowAmount: Float = 0.60f,
+    val falloff: Float = 0.80f,
+    val blendAmount: Float = 1.0f,
+    val positionAnchorIndex: Int = 1,
+    val inAnimation: LightTransitionAnim = LightTransitionAnim.FADE_IN,
+    val outAnimation: LightTransitionAnim = LightTransitionAnim.FADE_OUT,
+    val animDurationSec: Float = 0.5f,
+    val curveType: LightEasingCurve = LightEasingCurve.EASE_IN_OUT
 )
 
 enum class ClipBlendMode(val label: String) {

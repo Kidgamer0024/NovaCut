@@ -228,7 +228,12 @@ class HardwareRenderPipeline {
                 TransitionType.WHIP_PAN -> (trProg * 1.4f).coerceIn(0.25f, 1f)
                 else -> 1f
             }
-            val effAlpha = (transform.opacity * trAlpha).coerceIn(0f, 1f)
+            val clipGrading = if (clip.colorGrading != defaultGrading) {
+                clip.colorGrading
+            } else {
+                project.masterColorGrading
+            }
+            val effAlpha = (transform.opacity * trAlpha * clipGrading.opacity.coerceIn(0f, 1f)).coerceIn(0f, 1f)
 
             // Alpha culling: skip completely transparent non-selected non-null layers
             if (effAlpha <= 0.004f && !isSelected && clip.type != ClipType.NULL_OBJECT) {
@@ -255,11 +260,6 @@ class HardwareRenderPipeline {
                 trProg.coerceIn(0.02f, 1f)
             } else 1f
 
-            val clipGrading = if (clip.colorGrading != defaultGrading) {
-                clip.colorGrading
-            } else {
-                project.masterColorGrading
-            }
             val (colorFilter, matrixVals) = getCachedColorFilterEntry(clipGrading)
 
             val (velDx, velDy) = KeyframeEvaluator.evaluateClipVelocityDelta(clip, project, currentTimeMs)
@@ -270,7 +270,7 @@ class HardwareRenderPipeline {
             val eligibleForGl = !encounteredComposeOnlyLayer &&
                 _hardwareAccelerationEnabled.value &&
                 glSurfaceAttached &&
-                (clip.type == ClipType.VIDEO_SAMPLE || clip.type == ClipType.COLOR_BG || clip.type == ClipType.LIGHT) &&
+                (clip.type == ClipType.VIDEO_SAMPLE || clip.type == ClipType.COLOR_BG) &&
                 clip.masks.isEmpty() &&
                 clip.effects.none { it.isEnabled } &&
                 !(clip.motionBlur.enabled && (abs(velDx) > 0.4f || abs(velDy) > 0.4f))

@@ -37,6 +37,7 @@ import com.kidgamer0022.supernova.ui.auth.AuthScreen
 import com.kidgamer0022.supernova.ui.auth.OnboardingPrefs
 import com.kidgamer0022.supernova.ui.auth.ensureFirebaseInitialized
 import com.kidgamer0022.supernova.ui.auth.signOutGoogle
+import com.kidgamer0022.supernova.ui.components.WorkspacePreferenceScreen
 import com.kidgamer0022.supernova.ui.screens.EditorScreen
 import com.kidgamer0022.supernova.ui.screens.LandingScreen
 import com.kidgamer0022.supernova.ui.screens.NovaCutLoadingScreen
@@ -61,6 +62,7 @@ enum class AppScreen {
 
 private enum class RootEntryStage {
     LOADING,
+    MODE_PREFERENCE,
     AUTH,
     AUTHENTICATED,
     GUEST
@@ -119,6 +121,7 @@ fun MotionCutAppRoot(
         .collectAsStateWithLifecycle(initialValue = resolvedAuth?.currentUser)
 
     var showLoadingScreen by remember { mutableStateOf(initialLoadingDurationMs > 0L) }
+    var hasChosenUiMode by rememberSaveable { mutableStateOf(OnboardingPrefs.hasChosenUiMode(context)) }
     var manualSignInRequested by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(initialLoadingDurationMs) {
@@ -146,6 +149,7 @@ fun MotionCutAppRoot(
 
     val stage = when {
         showLoadingScreen -> RootEntryStage.LOADING
+        !hasChosenUiMode -> RootEntryStage.MODE_PREFERENCE
         user != null -> RootEntryStage.AUTHENTICATED
         manualSignInRequested -> RootEntryStage.AUTH
         else -> RootEntryStage.GUEST
@@ -160,6 +164,18 @@ fun MotionCutAppRoot(
             RootEntryStage.LOADING -> {
                 NovaCutLoadingScreen(
                     durationMs = initialLoadingDurationMs,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            RootEntryStage.MODE_PREFERENCE -> {
+                val studioSettings by StudioSettingsManager.settings.collectAsStateWithLifecycle()
+                WorkspacePreferenceScreen(
+                    initialMode = studioSettings.editorUiMode,
+                    onConfirmMode = { chosenMode ->
+                        StudioSettingsManager.setEditorUiMode(chosenMode, context)
+                        OnboardingPrefs.markUiModeChosen(context)
+                        hasChosenUiMode = true
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }

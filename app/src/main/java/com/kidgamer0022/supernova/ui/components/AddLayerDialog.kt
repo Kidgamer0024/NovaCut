@@ -1,6 +1,7 @@
 package com.kidgamer0022.supernova.ui.components
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.FilterVintage
+import androidx.compose.material.icons.filled.Gif
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lightbulb
@@ -119,6 +121,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.kidgamer0022.supernova.data.DeviceAudioItem
 import com.kidgamer0022.supernova.data.DeviceMediaItem
 import com.kidgamer0022.supernova.data.DeviceMediaScanner
+import com.kidgamer0022.supernova.data.remote.GiphyMediaItem
 import com.kidgamer0022.supernova.data.remote.NewgroundsTrack
 import com.kidgamer0022.supernova.engine.AudioSynthesizerEngine
 import com.kidgamer0022.supernova.model.AnimatableProperty
@@ -154,14 +157,16 @@ enum class AddLayerTab(val label: String, val icon: ImageVector) {
     AUDIO("Audio", Icons.Default.MusicNote),
     SHAPE("Shape", Icons.Default.Category),
     STICKERS("Stickers", Icons.Default.EmojiEmotions),
-    ELEMENT("Element", Icons.Default.FilterVintage),
+    GIFS("GIFs", Icons.Default.Gif),
     TEMPLATES("Templates", Icons.Default.AutoAwesome)
 }
 
-private enum class InlineRightTool {
+enum class AddSidePanelTool {
     NONE,
     TEXT,
-    DRAW
+    DRAW,
+    LIGHT_PICKER,
+    ANIM_BG
 }
 
 private enum class MediaFilterMode(val label: String) {
@@ -192,6 +197,7 @@ fun AddLayerDialog(
     onAddClip: (ClipItem) -> Unit,
     onDismiss: () -> Unit,
     initialTab: AddLayerTab = AddLayerTab.MEDIA,
+    initialSideTool: AddSidePanelTool = AddSidePanelTool.NONE,
     audioSynthesizerEngine: AudioSynthesizerEngine? = null,
     isPlayingPreview: Boolean = false,
     currentPreviewTrackId: String? = null,
@@ -206,13 +212,25 @@ fun AddLayerDialog(
     onSearchNewgrounds: (String) -> Unit = {},
     onPreviewNewgrounds: (NewgroundsTrack) -> Unit = {},
     onDownloadNewgrounds: (NewgroundsTrack, Boolean) -> Unit = { _, _ -> },
+    giphyStickers: List<GiphyMediaItem> = emptyList(),
+    isGiphyStickersLoading: Boolean = false,
+    giphyStickersError: String? = null,
+    giphyGifs: List<GiphyMediaItem> = emptyList(),
+    isGiphyGifsLoading: Boolean = false,
+    giphyGifsError: String? = null,
+    giphyDownloadingIds: Set<String> = emptySet(),
+    isGiphyKeyConfigured: Boolean = false,
+    onSearchGiphyStickers: (String) -> Unit = {},
+    onSearchGiphyGifs: (String) -> Unit = {},
+    onSelectGiphyMedia: (GiphyMediaItem) -> Unit = {},
     onAddClipsBatch: ((List<ClipItem>) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
-    var inlineTool by remember { mutableStateOf(InlineRightTool.NONE) }
+    var inlineTool by remember(initialSideTool) { mutableStateOf(initialSideTool) }
+    var editingLightConfig by remember { mutableStateOf<LightConfig?>(null) }
     var mediaFilter by remember { mutableStateOf(MediaFilterMode.ALL) }
     var isImportingMedia by remember { mutableStateOf(false) }
 
@@ -380,6 +398,45 @@ fun AddLayerDialog(
         }
     }
 
+    // Play-Policy Compliant Zero-Permission Image Picker for Light -> My Assets
+    val lightAssetPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            isImportingMedia = true
+            scope.launch {
+                try {
+                    val items = DeviceMediaScanner.importPickedMediaUris(context, listOf(uri))
+                    val builtClips = items.map { item ->
+                        ClipItem(
+                            title = item.title,
+                            type = ClipType.VIDEO_SAMPLE,
+                            assetResId = item.sampleResId,
+                            mediaUri = item.uriString,
+                            colorHex = item.colorHex,
+                            startTimeMs = currentTimeMs,
+                            durationMs = item.durationMs.coerceIn(2000L, 60_000L),
+                            blendMode = ClipBlendMode.SCREEN
+                        )
+                    }
+                    refreshTrigger++
+                    if (builtClips.isNotEmpty()) {
+                        submitImportedClips(builtClips)
+                    }
+                } finally {
+                    isImportingMedia = false
+                }
+            }
+        }
+    }
+
+    BackHandler(enabled = inlineTool != AddSidePanelTool.NONE || editingLightConfig != null) {
+        when {
+            editingLightConfig != null -> editingLightConfig = null
+            else -> inlineTool = AddSidePanelTool.NONE
+        }
+    }
+
     val palette = studioPalette()
 
     Dialog(
@@ -433,7 +490,7 @@ fun AddLayerDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             AddLayerTab.values().forEach { tab ->
-                                val isSel = inlineTool == InlineRightTool.NONE && activeTab == tab
+                                val isSel = inlineTool == AddSidePanelTool.NONE && activeTab == tab
                                 val tint = if (isSel) palette.accentPrimary else palette.textMuted
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -443,7 +500,8 @@ fun AddLayerDialog(
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable(role = Role.Tab) {
-                                            inlineTool = InlineRightTool.NONE
+                                            editingLightConfig = null
+                                            inlineTool = AddSidePanelTool.NONE
                                             activeTab = tab
                                         }
                                         .padding(vertical = 4.dp)
@@ -478,7 +536,7 @@ fun AddLayerDialog(
                                 .background(palette.darkBg)
                         ) {
                             when (inlineTool) {
-                                InlineRightTool.TEXT -> {
+                                AddSidePanelTool.TEXT -> {
                                     InlineTextCreatorPane(
                                         currentTimeMs = currentTimeMs,
                                         onAddTextClip = { clip ->
@@ -487,7 +545,7 @@ fun AddLayerDialog(
                                         }
                                     )
                                 }
-                                InlineRightTool.DRAW -> {
+                                AddSidePanelTool.DRAW -> {
                                     InlineDrawCreatorPane(
                                         currentTimeMs = currentTimeMs,
                                         onAddDrawClip = { clip ->
@@ -496,7 +554,52 @@ fun AddLayerDialog(
                                         }
                                     )
                                 }
-                                InlineRightTool.NONE -> {
+                                AddSidePanelTool.LIGHT_PICKER -> {
+                                    val studioCfg = editingLightConfig
+                                    if (studioCfg != null) {
+                                        LightStudioEditPane(
+                                            initialConfig = studioCfg,
+                                            initialBlendMode = ClipBlendMode.SCREEN,
+                                            onBack = { editingLightConfig = null },
+                                            onConfirm = { finalConfig, finalBlend ->
+                                                onAddClip(
+                                                    ClipItem(
+                                                        title = finalConfig.presetStyle.label,
+                                                        type = ClipType.LIGHT,
+                                                        colorHex = finalConfig.colorHex,
+                                                        startTimeMs = currentTimeMs,
+                                                        durationMs = 5000L,
+                                                        blendMode = finalBlend,
+                                                        lightConfig = finalConfig
+                                                    )
+                                                )
+                                                editingLightConfig = null
+                                                onDismiss()
+                                            }
+                                        )
+                                    } else {
+                                        LightPickerGridPane(
+                                            onSelectPresetConfig = { presetCfg ->
+                                                editingLightConfig = presetCfg
+                                            },
+                                            onPickMyAsset = {
+                                                lightAssetPickerLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                                AddSidePanelTool.ANIM_BG -> {
+                                    AnimatedBackgroundsMenu(
+                                        currentTimeMs = currentTimeMs,
+                                        onAddAnimatedBgClip = { animClip ->
+                                            onAddClip(animClip)
+                                            onDismiss()
+                                        }
+                                    )
+                                }
+                                AddSidePanelTool.NONE -> {
                                     when (activeTab) {
                                         AddLayerTab.MEDIA -> {
                                             MediaCategoryContent(
@@ -693,16 +796,27 @@ fun AddLayerDialog(
                                                         )
                                                     )
                                                     onDismiss()
-                                                }
+                                                },
+                                                giphyStickers = giphyStickers,
+                                                isGiphyStickersLoading = isGiphyStickersLoading,
+                                                giphyStickersError = giphyStickersError,
+                                                giphyDownloadingIds = giphyDownloadingIds,
+                                                isGiphyKeyConfigured = isGiphyKeyConfigured,
+                                                onSearchGiphyStickers = onSearchGiphyStickers,
+                                                onSelectGiphySticker = onSelectGiphyMedia
                                             )
                                         }
 
-                                        AddLayerTab.ELEMENT -> {
-                                            ElementCategoryContent(
-                                                onSelectElement = { elementTitle, clip ->
-                                                    onAddClip(clip.copy(title = elementTitle, startTimeMs = currentTimeMs))
-                                                    onDismiss()
-                                                }
+                                        AddLayerTab.GIFS -> {
+                                            GiphyMediaBrowserGrid(
+                                                isSticker = false,
+                                                items = giphyGifs,
+                                                isLoading = isGiphyGifsLoading,
+                                                errorMessage = giphyGifsError,
+                                                downloadingIds = giphyDownloadingIds,
+                                                isKeyConfigured = isGiphyKeyConfigured,
+                                                onSearch = onSearchGiphyGifs,
+                                                onSelectMedia = onSelectGiphyMedia
                                             )
                                         }
 
@@ -756,47 +870,64 @@ fun AddLayerDialog(
 
                     VerticalDivider(color = palette.divider, thickness = 1.dp)
 
-                    // RIGHT VERTICAL ACTION RAIL (Text, Draw, Adjustment, Null, Close)
+                    // RIGHT VERTICAL ACTION RAIL (Elements integrated: Light, Anim BG, Camera, Null + Text, Draw, Adjust, Close)
                     Column(
                         modifier = Modifier
                             .width(78.dp)
                             .fillMaxHeight()
                             .background(palette.surface)
+                            .verticalScroll(rememberScrollState())
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceEvenly
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         RightRailActionButton(
-                            tag = "right_rail_text",
-                            icon = Icons.Default.Title,
-                            label = "Text",
-                            isActive = inlineTool == InlineRightTool.TEXT,
+                            tag = "right_rail_light",
+                            icon = Icons.Default.Lightbulb,
+                            label = "Light",
+                            isActive = inlineTool == AddSidePanelTool.LIGHT_PICKER,
                             onClick = {
-                                inlineTool = if (inlineTool == InlineRightTool.TEXT) InlineRightTool.NONE else InlineRightTool.TEXT
+                                editingLightConfig = null
+                                inlineTool = if (inlineTool == AddSidePanelTool.LIGHT_PICKER) {
+                                    AddSidePanelTool.NONE
+                                } else {
+                                    AddSidePanelTool.LIGHT_PICKER
+                                }
                             }
                         )
                         RightRailActionButton(
-                            tag = "right_rail_draw",
-                            icon = Icons.Default.Draw,
-                            label = "Draw",
-                            isActive = inlineTool == InlineRightTool.DRAW,
+                            tag = "right_rail_anim_bg",
+                            icon = Icons.Default.AutoAwesome,
+                            label = "Anim BG",
+                            isActive = inlineTool == AddSidePanelTool.ANIM_BG,
                             onClick = {
-                                inlineTool = if (inlineTool == InlineRightTool.DRAW) InlineRightTool.NONE else InlineRightTool.DRAW
+                                editingLightConfig = null
+                                inlineTool = if (inlineTool == AddSidePanelTool.ANIM_BG) {
+                                    AddSidePanelTool.NONE
+                                } else {
+                                    AddSidePanelTool.ANIM_BG
+                                }
                             }
                         )
                         RightRailActionButton(
-                            tag = "right_rail_adjustment",
-                            icon = Icons.Default.FilterVintage,
-                            label = "Adjustment",
+                            tag = "right_rail_camera",
+                            icon = Icons.Default.Videocam,
+                            label = "Camera",
                             onClick = {
                                 onAddClip(
                                     ClipItem(
-                                        title = "Adjustment Layer",
-                                        type = ClipType.ADJUSTMENT,
-                                        colorHex = 0xFF00E5FF,
+                                        title = "Motion Camera Rig",
+                                        type = ClipType.CAMERA,
+                                        colorHex = 0xFFFFFFFF,
                                         startTimeMs = currentTimeMs,
-                                        durationMs = 5000L,
-                                        effects = listOf(VideoEffect(type = EffectType.GLOW, intensity = 0.45f))
+                                        durationMs = 6000L,
+                                        cameraConfig = CameraConfig(
+                                            zoom = 1.0f,
+                                            fovDegrees = 50f,
+                                            vignette = 0.15f,
+                                            isActive = true,
+                                            motionPreset = CameraMotionPreset.PUSH_IN
+                                        )
                                     )
                                 )
                                 onDismiss()
@@ -815,6 +946,45 @@ fun AddLayerDialog(
                                         startTimeMs = currentTimeMs,
                                         durationMs = 5000L,
                                         nullConfig = NullConfig()
+                                    )
+                                )
+                                onDismiss()
+                            }
+                        )
+                        HorizontalDivider(color = palette.divider, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+                        RightRailActionButton(
+                            tag = "right_rail_text",
+                            icon = Icons.Default.Title,
+                            label = "Text",
+                            isActive = inlineTool == AddSidePanelTool.TEXT,
+                            onClick = {
+                                editingLightConfig = null
+                                inlineTool = if (inlineTool == AddSidePanelTool.TEXT) AddSidePanelTool.NONE else AddSidePanelTool.TEXT
+                            }
+                        )
+                        RightRailActionButton(
+                            tag = "right_rail_draw",
+                            icon = Icons.Default.Draw,
+                            label = "Draw",
+                            isActive = inlineTool == AddSidePanelTool.DRAW,
+                            onClick = {
+                                editingLightConfig = null
+                                inlineTool = if (inlineTool == AddSidePanelTool.DRAW) AddSidePanelTool.NONE else AddSidePanelTool.DRAW
+                            }
+                        )
+                        RightRailActionButton(
+                            tag = "right_rail_adjustment",
+                            icon = Icons.Default.FilterVintage,
+                            label = "Adjustment",
+                            onClick = {
+                                onAddClip(
+                                    ClipItem(
+                                        title = "Adjustment Layer",
+                                        type = ClipType.ADJUSTMENT,
+                                        colorHex = 0xFF00E5FF,
+                                        startTimeMs = currentTimeMs,
+                                        durationMs = 5000L,
+                                        effects = listOf(VideoEffect(type = EffectType.GLOW, intensity = 0.45f))
                                     )
                                 )
                                 onDismiss()
@@ -2295,9 +2465,17 @@ private fun ShapeCategoryContent(
 
 @Composable
 private fun StickersCategoryContent(
-    onSelectSticker: (StickerConfig) -> Unit
+    onSelectSticker: (StickerConfig) -> Unit,
+    giphyStickers: List<GiphyMediaItem> = emptyList(),
+    isGiphyStickersLoading: Boolean = false,
+    giphyStickersError: String? = null,
+    giphyDownloadingIds: Set<String> = emptySet(),
+    isGiphyKeyConfigured: Boolean = false,
+    onSearchGiphyStickers: (String) -> Unit = {},
+    onSelectGiphySticker: (GiphyMediaItem) -> Unit = {}
 ) {
     val palette = studioPalette()
+    var showGiphySource by remember { mutableStateOf(false) }
     val stickerCats = remember {
         listOf("All", "Reactions", "Awards", "Badges", "Callouts", "HUD", "Audio", "Motion")
     }
@@ -2317,272 +2495,173 @@ private fun StickersCategoryContent(
             .testTag("add_stickers_panel"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(stickerCats) { cat ->
-                val sel = cat == selectedCat
+        // Source Switcher: Vector Stickers vs Giphy Stickers
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.surfaceVariant)
+                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf(false to "Vector Stickers", true to "Giphy Stickers").forEach { (isGiphy, title) ->
+                val sel = showGiphySource == isGiphy
                 Surface(
-                    color = if (sel) palette.accentPrimary else palette.cardBg,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, if (sel) palette.accentPrimary else palette.border),
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (sel) palette.accentContainer else Color.Transparent,
+                    border = if (sel) BorderStroke(1.dp, palette.accentPrimary) else null,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { selectedCat = cat }
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showGiphySource = isGiphy }
+                        .testTag(if (isGiphy) "stickers_source_giphy" else "stickers_source_vector")
+                ) {
+                    Box(
+                        modifier = Modifier.padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = title,
+                            color = if (sel) palette.onAccentContainer else palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showGiphySource) {
+            GiphyMediaBrowserGrid(
+                isSticker = true,
+                items = giphyStickers,
+                isLoading = isGiphyStickersLoading,
+                errorMessage = giphyStickersError,
+                downloadingIds = giphyDownloadingIds,
+                isKeyConfigured = isGiphyKeyConfigured,
+                onSearch = onSearchGiphyStickers,
+                onSelectMedia = onSelectGiphySticker,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(stickerCats) { cat ->
+                    val sel = cat == selectedCat
+                    Surface(
+                        color = if (sel) palette.accentPrimary else palette.cardBg,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, if (sel) palette.accentPrimary else palette.border),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { selectedCat = cat }
+                    ) {
+                        Text(
+                            text = cat,
+                            color = if (sel) palette.onAccentPrimary else palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = customBadgeText,
+                    onValueChange = { customBadgeText = it.take(10) },
+                    placeholder = { Text("Badge text (e.g. LIVE, WOW!)", fontSize = 11.sp, color = palette.textMuted) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accentPrimary,
+                        unfocusedBorderColor = palette.border,
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    color = if (outlineEnabled) palette.accentPrimary.copy(alpha = 0.2f) else palette.cardBg,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (outlineEnabled) palette.accentPrimary else palette.border),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { outlineEnabled = !outlineEnabled }
                 ) {
                     Text(
-                        text = cat,
-                        color = if (sel) palette.onAccentPrimary else palette.textSecondary,
-                        fontSize = 11.sp,
+                        text = if (outlineEnabled) "Outline On" else "Outline Off",
+                        color = palette.textPrimary,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
                     )
                 }
             }
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = customBadgeText,
-                onValueChange = { customBadgeText = it.take(10) },
-                placeholder = { Text("Badge text (e.g. LIVE, WOW!)", fontSize = 11.sp, color = palette.textMuted) },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.accentPrimary,
-                    unfocusedBorderColor = palette.border,
-                    focusedTextColor = palette.textPrimary,
-                    unfocusedTextColor = palette.textPrimary
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            Surface(
-                color = if (outlineEnabled) palette.accentPrimary.copy(alpha = 0.2f) else palette.cardBg,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, if (outlineEnabled) palette.accentPrimary else palette.border),
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { outlineEnabled = !outlineEnabled }
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("add_stickers_grid"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = if (outlineEnabled) "Outline On" else "Outline Off",
-                    color = palette.textPrimary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
-                )
-            }
-        }
-
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .testTag("add_stickers_grid"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(filtered, key = { it.name }) { stickerType ->
-                val cfg = StickerConfig(
-                    type = stickerType,
-                    primaryColorHex = stickerType.defaultPrimaryHex,
-                    accentColorHex = stickerType.defaultAccentHex,
-                    badgeText = customBadgeText.ifBlank { stickerType.defaultBadge },
-                    showOutline = outlineEnabled
-                )
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = palette.cardBg,
-                    border = BorderStroke(1.dp, palette.border),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.95f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onSelectSticker(cfg) }
-                        .testTag("sticker_tile_${stickerType.name.lowercase()}")
-                ) {
-                    Column(
+                items(filtered, key = { it.name }) { stickerType ->
+                    val cfg = StickerConfig(
+                        type = stickerType,
+                        primaryColorHex = stickerType.defaultPrimaryHex,
+                        accentColorHex = stickerType.defaultAccentHex,
+                        badgeText = customBadgeText.ifBlank { stickerType.defaultBadge },
+                        showOutline = outlineEnabled
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.cardBg,
+                        border = BorderStroke(1.dp, palette.border),
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                            .fillMaxWidth()
+                            .aspectRatio(0.95f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectSticker(cfg) }
+                            .testTag("sticker_tile_${stickerType.name.lowercase()}")
                     ) {
-                        Canvas(modifier = Modifier.size(44.dp)) {
-                            StickerRenderer.run {
-                                drawStickerGraphic(
-                                    config = cfg,
-                                    sizePx = size.minDimension * 0.86f,
-                                    alpha = 1f,
-                                    center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
-                                )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Canvas(modifier = Modifier.size(44.dp)) {
+                                StickerRenderer.run {
+                                    drawStickerGraphic(
+                                        config = cfg,
+                                        sizePx = size.minDimension * 0.86f,
+                                        alpha = 1f,
+                                        center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+                                    )
+                                }
                             }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stickerType.label,
+                                color = palette.textSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stickerType.label,
-                            color = palette.textSecondary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ElementCategoryContent(
-    onSelectElement: (String, ClipItem) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier
-                .weight(1f)
-                .testTag("add_element_grid"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            item {
-                ElementTileCard(
-                    tag = "element_light",
-                    icon = Icons.Default.Lightbulb,
-                    label = "Light",
-                    onClick = {
-                        onSelectElement(
-                            "Light Source",
-                            ClipItem(
-                                title = "Light Source",
-                                type = ClipType.LIGHT,
-                                colorHex = 0xFFFFB020,
-                                startTimeMs = 0L,
-                                durationMs = 5000L,
-                                blendMode = ClipBlendMode.ADD,
-                                lightConfig = LightConfig()
-                            )
-                        )
-                    }
-                )
-            }
-            item {
-                ElementTileCard(
-                    tag = "element_camera",
-                    icon = Icons.Default.Videocam,
-                    label = "Camera",
-                    onClick = {
-                        onSelectElement(
-                            "Motion Camera Rig",
-                            ClipItem(
-                                title = "Motion Camera Rig",
-                                type = ClipType.CAMERA,
-                                colorHex = 0xFFFFFFFF,
-                                startTimeMs = 0L,
-                                durationMs = 6000L,
-                                cameraConfig = CameraConfig(
-                                    zoom = 1.0f,
-                                    fovDegrees = 50f,
-                                    vignette = 0.15f,
-                                    isActive = true,
-                                    motionPreset = CameraMotionPreset.PUSH_IN
-                                )
-                            )
-                        )
-                    }
-                )
-            }
-            item {
-                ElementTileCard(
-                    tag = "element_null",
-                    icon = Icons.Default.ControlCamera,
-                    label = "Null Object",
-                    onClick = {
-                        onSelectElement(
-                            "Null Control Rig",
-                            ClipItem(
-                                title = "Null Control Rig",
-                                type = ClipType.NULL_OBJECT,
-                                colorHex = 0xFFFFFFFF,
-                                startTimeMs = 0L,
-                                durationMs = 6000L,
-                                nullConfig = NullConfig()
-                            )
-                        )
-                    }
-                )
-            }
-            item {
-                ElementTileCard(
-                    tag = "element_anim_bg",
-                    icon = Icons.Default.AutoAwesome,
-                    label = "Animated BG",
-                    onClick = {
-                        onSelectElement(
-                            "Plasma Animated BG",
-                            ClipItem(
-                                title = "Plasma Animated BG",
-                                type = ClipType.COLOR_BG,
-                                colorHex = 0xFF0A0E17,
-                                startTimeMs = 0L,
-                                durationMs = 6000L,
-                                effects = listOf(
-                                    VideoEffect(
-                                        type = EffectType.GLOW,
-                                        customName = "Plasma Flow Stage",
-                                        category = "Animated Backgrounds",
-                                        kernel = EffectKernel.PLASMA_WAVE,
-                                        intensity = 0.80f,
-                                        colorHex = 0xFF38BDF8,
-                                        paramALabel = "Wave Scale",
-                                        paramBLabel = "Flow Shift"
-                                    )
-                                )
-                            )
-                        )
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ElementTileCard(
-    tag: String,
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit
-) {
-    val palette = studioPalette()
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = palette.cardBg,
-        border = BorderStroke(1.dp, palette.border),
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(1.1f)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag(tag)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(icon, contentDescription = label, tint = palette.textPrimary, modifier = Modifier.size(30.dp))
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(label, color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 enum class EditorUiMode(val label: String, val tagline: String) {
+    SIMPLE("Simple", "Essential cuts, filters, text & music"),
     STANDARD("Standard", "Mobile dock & tabbed tools"),
     PROFESSIONAL("Professional", "NLE rail, transport & pinned timeline")
 }

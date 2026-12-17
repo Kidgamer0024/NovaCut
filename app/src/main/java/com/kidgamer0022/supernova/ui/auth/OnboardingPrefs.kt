@@ -10,6 +10,7 @@ import android.content.SharedPreferences
 object OnboardingPrefs {
     private const val PREFS_NAME = "novacut_onboarding_prefs"
     private const val KEY_HAS_SEEN_SIGN_UP = "has_seen_signup_screen"
+    private const val KEY_HAS_CHOSEN_UI_MODE = "has_chosen_ui_mode"
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -21,7 +22,17 @@ object OnboardingPrefs {
         prefs(context).edit().putBoolean(KEY_HAS_SEEN_SIGN_UP, true).commit()
     }
 
+    fun hasChosenUiMode(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_HAS_CHOSEN_UI_MODE, false)
+
+    fun markUiModeChosen(context: Context) {
+        prefs(context).edit().putBoolean(KEY_HAS_CHOSEN_UI_MODE, true).commit()
+    }
+
     fun reset(context: Context) {
-        prefs(context).edit().remove(KEY_HAS_SEEN_SIGN_UP).commit()
+        prefs(context).edit()
+            .remove(KEY_HAS_SEEN_SIGN_UP)
+            .remove(KEY_HAS_CHOSEN_UI_MODE)
+            .commit()
     }
 }

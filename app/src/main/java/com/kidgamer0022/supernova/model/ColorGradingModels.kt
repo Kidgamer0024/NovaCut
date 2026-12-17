@@ -71,6 +71,9 @@ data class ColorGradingSettings(
     // HSL Secondary Color Grading
     val hslAdjustments: Map<HslBand, HslAdjustment> = HslBand.values().associateWith { HslAdjustment() },
 
+    // Master grading opacity
+    val opacity: Float = 1.0f,
+
     // Active LUT preset
     val lutPreset: LutPreset = LutPreset.NONE,
     val lutIntensity: Float = 1.0f

@@ -263,6 +263,19 @@ jobs:
           fi
           echo "Debug keystore verified."
 
+      - name: Configure optional API secrets (.env)
+        env:
+          GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${GIPHY_API_KEY:-}" ]; then
+            printf 'GIPHY_API_KEY=%s\n' "$GIPHY_API_KEY" >> .env
+            echo "Configured GIPHY_API_KEY from GitHub Actions secret."
+          else
+            echo "::notice::GIPHY_API_KEY secret not set in GitHub Actions; Giphy search/GIFs will require configuring GIPHY_API_KEY."
+          fi
+
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 

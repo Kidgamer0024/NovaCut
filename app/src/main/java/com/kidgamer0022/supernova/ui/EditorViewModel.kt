@@ -16,6 +16,8 @@ import com.kidgamer0022.supernova.data.VideoLibraryDownloadStore
 import com.kidgamer0022.supernova.data.local.ProjectEntity
 import com.kidgamer0022.supernova.data.remote.FirestoreProjectRepository
 import com.kidgamer0022.supernova.data.remote.FirestoreVideoLibraryRepository
+import com.kidgamer0022.supernova.data.remote.GiphyClient
+import com.kidgamer0022.supernova.data.remote.GiphyMediaItem
 import com.kidgamer0022.supernova.data.remote.NewgroundsAudioClient
 import com.kidgamer0022.supernova.data.remote.NewgroundsTrack
 import com.kidgamer0022.supernova.engine.AiVideoToolsManager
@@ -68,6 +70,7 @@ import com.kidgamer0022.supernova.model.VideoEffect
 import com.kidgamer0022.supernova.model.VideoLibraryCategory
 import com.kidgamer0022.supernova.model.VideoLibraryClip
 import com.kidgamer0022.supernova.ui.components.AddLayerTab
+import com.kidgamer0022.supernova.ui.components.AddSidePanelTool
 import com.kidgamer0022.supernova.ui.components.ScopeMode
 import com.kidgamer0022.supernova.ui.components.computeMagneticSnapTime
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -331,11 +334,25 @@ class EditorViewModel(
     private val _initialAddLayerTab = MutableStateFlow(AddLayerTab.MEDIA)
     val initialAddLayerTab: StateFlow<AddLayerTab> = _initialAddLayerTab.asStateFlow()
 
+    private val _initialAddSideTool = MutableStateFlow(AddSidePanelTool.NONE)
+    val initialAddSideTool: StateFlow<AddSidePanelTool> = _initialAddSideTool.asStateFlow()
+
     private val _replacingClipId = MutableStateFlow<String?>(null)
     val replacingClipId: StateFlow<String?> = _replacingClipId.asStateFlow()
 
     private val _showProjectPicker = MutableStateFlow(false)
     val showProjectPicker: StateFlow<Boolean> = _showProjectPicker.asStateFlow()
+
+    // Transform Lock States (1: Scale Position Lock, 2: Z Layer Depth Lock)
+    private val _isScalePositionLocked = MutableStateFlow(false)
+    val isScalePositionLocked: StateFlow<Boolean> = _isScalePositionLocked.asStateFlow()
+
+    private val _isZDepthLocked = MutableStateFlow(true)
+    val isZDepthLocked: StateFlow<Boolean> = _isZDepthLocked.asStateFlow()
+
+    // Studio Light Editor Modal State
+    private val _lightStudioEditingClipId = MutableStateFlow<String?>(null)
+    val lightStudioEditingClipId: StateFlow<String?> = _lightStudioEditingClipId.asStateFlow()
 
     // Marketplace & Music Library sheets
     private val _showMarketplaceSheet = MutableStateFlow(false)
@@ -397,6 +414,29 @@ class EditorViewModel(
 
     private val _downloadedNewgroundsUris = MutableStateFlow<Map<String, String>>(emptyMap())
     val downloadedNewgroundsUris: StateFlow<Map<String, String>> = _downloadedNewgroundsUris.asStateFlow()
+
+    // Giphy Stickers & GIFs Client State
+    private val giphyClient = GiphyClient()
+    private val _giphyStickers = MutableStateFlow<List<GiphyMediaItem>>(emptyList())
+    val giphyStickers: StateFlow<List<GiphyMediaItem>> = _giphyStickers.asStateFlow()
+
+    private val _isGiphyStickersLoading = MutableStateFlow(false)
+    val isGiphyStickersLoading: StateFlow<Boolean> = _isGiphyStickersLoading.asStateFlow()
+
+    private val _giphyStickersError = MutableStateFlow<String?>(null)
+    val giphyStickersError: StateFlow<String?> = _giphyStickersError.asStateFlow()
+
+    private val _giphyGifs = MutableStateFlow<List<GiphyMediaItem>>(emptyList())
+    val giphyGifs: StateFlow<List<GiphyMediaItem>> = _giphyGifs.asStateFlow()
+
+    private val _isGiphyGifsLoading = MutableStateFlow(false)
+    val isGiphyGifsLoading: StateFlow<Boolean> = _isGiphyGifsLoading.asStateFlow()
+
+    private val _giphyGifsError = MutableStateFlow<String?>(null)
+    val giphyGifsError: StateFlow<String?> = _giphyGifsError.asStateFlow()
+
+    private val _giphyDownloadingIds = MutableStateFlow<Set<String>>(emptySet())
+    val giphyDownloadingIds: StateFlow<Set<String>> = _giphyDownloadingIds.asStateFlow()
 
     // AI Colorize Dialog State
     private val _showAiColorizeDialog = MutableStateFlow(false)
@@ -875,6 +915,7 @@ class EditorViewModel(
     fun setShowAddLayer(show: Boolean) {
         if (!show) {
             _initialAddLayerTab.value = AddLayerTab.MEDIA
+            _initialAddSideTool.value = AddSidePanelTool.NONE
             _replacingClipId.value = null
         }
         _showAddLayerDialog.value = show
@@ -882,7 +923,14 @@ class EditorViewModel(
 
     fun openAddLayerOnTab(tab: AddLayerTab) {
         _replacingClipId.value = null
+        _initialAddSideTool.value = AddSidePanelTool.NONE
         _initialAddLayerTab.value = tab
+        _showAddLayerDialog.value = true
+    }
+
+    fun openAddLayerWithSideTool(sideTool: AddSidePanelTool) {
+        _replacingClipId.value = null
+        _initialAddSideTool.value = sideTool
         _showAddLayerDialog.value = true
     }
 
@@ -894,6 +942,7 @@ class EditorViewModel(
         }
         val target = currentProject.value.findClip(clipId)
         _replacingClipId.value = clipId
+        _initialAddSideTool.value = AddSidePanelTool.NONE
         _initialAddLayerTab.value = when (target?.type) {
             com.kidgamer0022.supernova.model.ClipType.AUDIO -> AddLayerTab.AUDIO
             com.kidgamer0022.supernova.model.ClipType.SHAPE -> AddLayerTab.SHAPE
@@ -1156,16 +1205,46 @@ class EditorViewModel(
         syncCurrentProjectToCloud()
     }
 
-    fun setMovePosition(posX: Float, posY: Float, posZ: Float? = null) {
-        val clipId = resolveTargetClipId() ?: return
-        _selectedClipId.value = clipId
-        repository.setMoveValues(clipId, playbackEngine.currentTimeMs.value, posX, posY, posZ)
+    fun toggleScalePositionLock() {
+        val next = !_isScalePositionLocked.value
+        _isScalePositionLocked.value = next
+        _undoToastMessage.value = if (next) {
+            "Position locked during scaling"
+        } else {
+            "Position unlocked during scaling"
+        }
     }
 
-    fun adjustMoveDelta(deltaX: Float, deltaY: Float, deltaZ: Float? = null) {
+    fun setScalePositionLocked(locked: Boolean) {
+        _isScalePositionLocked.value = locked
+    }
+
+    fun toggleZDepthLock() {
+        val next = !_isZDepthLocked.value
+        _isZDepthLocked.value = next
+        _undoToastMessage.value = if (next) {
+            "Z layer depth locked"
+        } else {
+            "Z layer depth unlocked"
+        }
+    }
+
+    fun setZDepthLocked(locked: Boolean) {
+        _isZDepthLocked.value = locked
+    }
+
+    fun setMovePosition(posX: Float, posY: Float, posZ: Float? = null, respectZLock: Boolean = false) {
         val clipId = resolveTargetClipId() ?: return
         _selectedClipId.value = clipId
-        repository.adjustMoveDelta(clipId, playbackEngine.currentTimeMs.value, deltaX, deltaY, deltaZ)
+        val safeZ = if (respectZLock && _isZDepthLocked.value) null else posZ
+        repository.setMoveValues(clipId, playbackEngine.currentTimeMs.value, posX, posY, safeZ)
+    }
+
+    fun adjustMoveDelta(deltaX: Float, deltaY: Float, deltaZ: Float? = null, respectZLock: Boolean = false) {
+        val clipId = resolveTargetClipId() ?: return
+        _selectedClipId.value = clipId
+        val safeDeltaZ = if (respectZLock && _isZDepthLocked.value) null else deltaZ
+        repository.adjustMoveDelta(clipId, playbackEngine.currentTimeMs.value, deltaX, deltaY, safeDeltaZ)
     }
 
     fun setRotationValue(degrees: Float) {
@@ -1265,14 +1344,15 @@ class EditorViewModel(
         }
     }
 
-    fun resetTransformPadMode(mode: com.kidgamer0022.supernova.ui.components.TransformPadMode) {
+    fun resetTransformPadMode(mode: com.kidgamer0022.supernova.ui.components.TransformPadMode, respectZLock: Boolean = false) {
         val clipId = resolveTargetClipId() ?: return
         _selectedClipId.value = clipId
         val curTime = playbackEngine.currentTimeMs.value
         when (mode) {
             com.kidgamer0022.supernova.ui.components.TransformPadMode.MOVE -> {
-                repository.setMoveValues(clipId, curTime, 0f, 0f, 0f)
-                _undoToastMessage.value = "Reset Move (X, Y, Z)"
+                val resetZ = if (respectZLock && _isZDepthLocked.value) null else 0f
+                repository.setMoveValues(clipId, curTime, 0f, 0f, resetZ)
+                _undoToastMessage.value = if (resetZ == null) "Reset Move (X, Y) • Z Locked" else "Reset Move (X, Y, Z)"
             }
             com.kidgamer0022.supernova.ui.components.TransformPadMode.ROTATE -> {
                 repository.setKeyframeValue(clipId, AnimatableProperty.ROTATION, curTime, 0f)
@@ -1343,6 +1423,15 @@ class EditorViewModel(
         syncCurrentProjectToCloud()
     }
 
+    fun openLightStudioForClip(clipId: String) {
+        _selectedClipId.value = clipId
+        _lightStudioEditingClipId.value = clipId
+    }
+
+    fun closeLightStudio() {
+        _lightStudioEditingClipId.value = null
+    }
+
     fun addQuickTextLayer() {
         val created = repository.addQuickTextClip(playheadTimeMs = playbackEngine.currentTimeMs.value)
         _selectedClipId.value = created.id
@@ -1353,11 +1442,12 @@ class EditorViewModel(
 
     fun updateClipTransform(clipId: String, panX: Float, panY: Float, zoom: Float, rot: Float) {
         val curTime = playbackEngine.currentTimeMs.value
+        val lockPosDuringScale = _isScalePositionLocked.value && kotlin.math.abs(zoom - 1f) > 0.002f
         repository.updateClipTransformByDelta(
             clipId = clipId,
             playheadTimeMs = curTime,
-            panDeltaX = panX,
-            panDeltaY = panY,
+            panDeltaX = if (lockPosDuringScale) 0f else panX,
+            panDeltaY = if (lockPosDuringScale) 0f else panY,
             zoomFactor = zoom,
             rotationDelta = rot
         )
@@ -3159,6 +3249,89 @@ class EditorViewModel(
                 }
             } finally {
                 _newgroundsDownloadingProgress.value = _newgroundsDownloadingProgress.value - track.id
+            }
+        }
+    }
+
+    // --- GIPHY STICKERS & GIFS ACTIONS ---
+    fun isGiphyKeyConfigured(): Boolean = giphyClient.isApiKeyConfigured()
+
+    fun searchGiphyStickers(query: String = "") {
+        viewModelScope.launch {
+            _isGiphyStickersLoading.value = true
+            _giphyStickersError.value = null
+            val res = giphyClient.fetchStickers(query = query)
+            _isGiphyStickersLoading.value = false
+            res.onSuccess { items ->
+                _giphyStickers.value = items
+                if (items.isEmpty()) {
+                    _giphyStickersError.value = if (query.isBlank()) {
+                        "No trending stickers returned from Giphy."
+                    } else {
+                        "No Giphy stickers matched \"$query\"."
+                    }
+                }
+            }.onFailure { err ->
+                _giphyStickersError.value = err.message ?: "Failed to load Giphy stickers."
+            }
+        }
+    }
+
+    fun searchGiphyGifs(query: String = "") {
+        viewModelScope.launch {
+            _isGiphyGifsLoading.value = true
+            _giphyGifsError.value = null
+            val res = giphyClient.fetchGifs(query = query)
+            _isGiphyGifsLoading.value = false
+            res.onSuccess { items ->
+                _giphyGifs.value = items
+                if (items.isEmpty()) {
+                    _giphyGifsError.value = if (query.isBlank()) {
+                        "No trending GIFs returned from Giphy."
+                    } else {
+                        "No Giphy GIFs matched \"$query\"."
+                    }
+                }
+            }.onFailure { err ->
+                _giphyGifsError.value = err.message ?: "Failed to load Giphy GIFs."
+            }
+        }
+    }
+
+    fun downloadAndImportGiphyMedia(
+        context: Context,
+        item: GiphyMediaItem,
+        startTimeMs: Long = playbackEngine.currentTimeMs.value,
+        onComplete: () -> Unit = {}
+    ) {
+        if (_giphyDownloadingIds.value.contains(item.id)) return
+        viewModelScope.launch {
+            _giphyDownloadingIds.value = _giphyDownloadingIds.value + item.id
+            try {
+                val res = giphyClient.downloadGifToLibrary(context.applicationContext, item)
+                res.onSuccess { asset ->
+                    val clip = ClipItem(
+                        title = item.title.take(36).ifBlank { if (item.isSticker) "Giphy Sticker" else "Giphy GIF" },
+                        type = com.kidgamer0022.supernova.model.ClipType.VIDEO_SAMPLE,
+                        mediaUri = asset.uriString,
+                        colorHex = 0x00000000L,
+                        startTimeMs = startTimeMs.coerceAtLeast(0L),
+                        durationMs = asset.durationMs.coerceIn(1500L, 12_000L),
+                        baseTransform = TransformState(
+                            scaleX = if (item.isSticker) 0.65f else 0.85f,
+                            scaleY = if (item.isSticker) 0.65f else 0.85f
+                        )
+                    )
+                    onAddLayerClipConfirmed(clip)
+                    _undoToastMessage.value = "Added '${clip.title}'"
+                    onComplete()
+                }.onFailure { err ->
+                    val msg = err.message ?: "Failed to download Giphy GIF"
+                    if (item.isSticker) _giphyStickersError.value = msg else _giphyGifsError.value = msg
+                    _undoToastMessage.value = msg
+                }
+            } finally {
+                _giphyDownloadingIds.value = _giphyDownloadingIds.value - item.id
             }
         }
     }

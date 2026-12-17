@@ -32,4 +32,18 @@
     <string name="dock_clip_freeze">Freeze</string>
     <string name="dock_clip_reverse">Reverse</string>
     <string name="dock_clip_unlink">Unlink</string>
+    <string name="transform_mode_slider">Slider</string>
+    <string name="transform_mode_drag">Drag</string>
+    <string name="transform_mode_movement">Movement</string>
+    <string name="transform_lock_position">Lock Pos</string>
+    <string name="transform_z_locked">Z Locked</string>
+    <string name="light_studio_title">Light Studio</string>
+    <string name="light_my_assets">My Assets</string>
+    <string name="animated_bg_title">Animated Backgrounds</string>
+    <string name="giphy_tab_label">GIFs</string>
+    <string name="giphy_stickers_label">Giphy Stickers</string>
+    <string name="workspace_pref_title">Choose Your Workspace</string>
+    <string name="workspace_pref_subtitle">Pick the editing layout that matches how you create. You can switch anytime from the top bar or Settings.</string>
+    <string name="workspace_pref_continue">Continue</string>
+    <string name="workspace_pref_recommended">Recommended</string>
 </resources>

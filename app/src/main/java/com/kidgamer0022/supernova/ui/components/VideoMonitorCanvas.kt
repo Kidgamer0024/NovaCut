@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.kidgamer0022.supernova.data.DeviceMediaScanner
 import com.kidgamer0022.supernova.engine.EffectClipModulation
+import com.kidgamer0022.supernova.engine.LightRenderer
 import com.kidgamer0022.supernova.engine.EffectCompositor
 import com.kidgamer0022.supernova.engine.EffectRenderer
 import com.kidgamer0022.supernova.engine.KeyframeEvaluator
@@ -616,8 +617,7 @@ fun VideoMonitorCanvas(
                     for (clip in track.clips) {
                         if (clip.type == ClipType.CAMERA) continue
                         val isGlType = clip.type == ClipType.VIDEO_SAMPLE ||
-                            clip.type == ClipType.COLOR_BG ||
-                            clip.type == ClipType.LIGHT
+                            clip.type == ClipType.COLOR_BG
                         if (!isGlType || clip.masks.isNotEmpty() || clip.effects.any { it.isEnabled } || clip.motionBlur.enabled) {
                             needsCompose = true
                             break
@@ -1967,102 +1967,17 @@ private fun DrawScope.drawClipLayerContent(
         }
         ClipType.LIGHT -> {
             val lc = clip.lightConfig ?: LightConfig()
-            val pulseMult = if (lc.pulsing) {
-                0.68f + 0.32f * sin((currentTimeMs / 1000f) * lc.pulseSpeed * 4.0f)
-            } else 1f
-            val effIntensity = (lc.intensity * pulseMult * transform.opacity).coerceIn(0f, 2f)
-            val baseCol = Color(lc.colorHex)
-            val radiusPx = (lc.radius * 0.65f).dp.toPx().coerceAtLeast(32f)
-            val featherStop = (0.15f + lc.feather * 0.65f).coerceIn(0.15f, 0.85f)
-
-            when (lc.type) {
-                LightType.POINT -> {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0f to Color.White.copy(alpha = (0.72f * effIntensity).coerceIn(0f, 0.95f)),
-                            featherStop to baseCol.copy(alpha = (0.58f * effIntensity).coerceIn(0f, 0.9f)),
-                            1f to Color.Transparent,
-                            center = Offset.Zero,
-                            radius = radiusPx
-                        ),
-                        radius = radiusPx,
-                        center = Offset.Zero
-                    )
-                }
-                LightType.SPOTLIGHT -> {
-                    val beamLen = radiusPx * 2.1f
-                    val halfSpreadRad = Math.toRadians((lc.coneSpreadDegrees * 0.5f).toDouble().coerceIn(8.0, 80.0))
-                    val halfEndW = (beamLen * tan(halfSpreadRad)).toFloat()
-                    rotate(degrees = lc.angleDegrees, pivot = Offset.Zero) {
-                        val beamPath = Path().apply {
-                            moveTo(0f, 0f)
-                            lineTo(beamLen, -halfEndW)
-                            lineTo(beamLen, halfEndW)
-                            close()
-                        }
-                        drawPath(
-                            path = beamPath,
-                            brush = Brush.linearGradient(
-                                0f to Color.White.copy(alpha = (0.75f * effIntensity).coerceIn(0f, 0.95f)),
-                                featherStop to baseCol.copy(alpha = (0.48f * effIntensity).coerceIn(0f, 0.85f)),
-                                1f to Color.Transparent,
-                                start = Offset.Zero,
-                                end = Offset(beamLen, 0f)
-                            )
-                        )
-                        drawCircle(
-                            color = Color.White.copy(alpha = (0.85f * effIntensity).coerceIn(0f, 1f)),
-                            radius = 12.dp.toPx(),
-                            center = Offset.Zero
-                        )
-                    }
-                }
-                LightType.SUNBEAM -> {
-                    rotate(degrees = lc.angleDegrees, pivot = Offset.Zero) {
-                        for (rIdx in -2..2) {
-                            val yOff = rIdx * 24.dp.toPx()
-                            val rayW = (18f + (2 - abs(rIdx)) * 10f).dp.toPx()
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    0f to Color.White.copy(alpha = (0.50f * effIntensity).coerceIn(0f, 0.8f)),
-                                    featherStop to baseCol.copy(alpha = (0.35f * effIntensity).coerceIn(0f, 0.7f)),
-                                    1f to Color.Transparent,
-                                    start = Offset(-radiusPx * 0.4f, yOff),
-                                    end = Offset(radiusPx * 1.6f, yOff)
-                                ),
-                                topLeft = Offset(-radiusPx * 0.4f, yOff - rayW / 2f),
-                                size = Size(radiusPx * 2f, rayW)
-                            )
-                        }
-                    }
-                }
-                LightType.LIGHT_LEAK -> {
-                    val radA = radiusPx * 1.35f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0f to baseCol.copy(alpha = (0.65f * effIntensity).coerceIn(0f, 0.92f)),
-                            featherStop to Color(0xFFFF4D6D).copy(alpha = (0.36f * effIntensity).coerceIn(0f, 0.7f)),
-                            1f to Color.Transparent,
-                            center = Offset(-canvasW * 0.18f, -canvasH * 0.14f),
-                            radius = radA
-                        ),
-                        radius = radA,
-                        center = Offset(-canvasW * 0.18f, -canvasH * 0.14f)
-                    )
-                }
-                LightType.AMBIENT -> {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            0f to baseCol.copy(alpha = (0.42f * effIntensity).coerceIn(0f, 0.85f)),
-                            featherStop to baseCol.copy(alpha = (0.20f * effIntensity).coerceIn(0f, 0.55f)),
-                            1f to Color.Transparent,
-                            center = Offset.Zero,
-                            radius = maxOf(canvasW, canvasH) * 0.75f
-                        ),
-                        topLeft = Offset(-canvasW / 2f, -canvasH / 2f),
-                        size = Size(canvasW, canvasH)
-                    )
-                }
+            val localMs = (currentTimeMs - clip.startTimeMs).coerceAtLeast(0L)
+            LightRenderer.run {
+                drawLightCompose(
+                    config = lc,
+                    canvasW = canvasW,
+                    canvasH = canvasH,
+                    clipDurationMs = clip.durationMs,
+                    clipLocalTimeMs = localMs,
+                    opacityMultiplier = transform.opacity,
+                    densityScale = density
+                )
             }
         }
         ClipType.ADJUSTMENT -> {

@@ -36,6 +36,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -88,6 +90,7 @@ import com.kidgamer0022.supernova.ui.EditorViewModel
 import com.kidgamer0022.supernova.ui.components.Add3DModelDialog
 import com.kidgamer0022.supernova.ui.components.AddLayerDialog
 import com.kidgamer0022.supernova.ui.components.AddLayerTab
+import com.kidgamer0022.supernova.ui.components.AddSidePanelTool
 import com.kidgamer0022.supernova.ui.components.AiColorizeDialog
 import com.kidgamer0022.supernova.ui.components.BeatMarkersDialog
 import com.kidgamer0022.supernova.ui.components.CameraTrackerPanel
@@ -101,6 +104,7 @@ import com.kidgamer0022.supernova.ui.components.EffectLibraryDialog
 import com.kidgamer0022.supernova.ui.components.ExportRenderDialog
 import com.kidgamer0022.supernova.ui.components.KeyframeGraphEditor
 import com.kidgamer0022.supernova.ui.components.LayoutConfigDialog
+import com.kidgamer0022.supernova.ui.components.LightStudioEditDialog
 import com.kidgamer0022.supernova.ui.components.Model3DEditorPanel
 import com.kidgamer0022.supernova.ui.components.MoveTransformPanel
 import com.kidgamer0022.supernova.ui.components.MusicLibrarySheet
@@ -148,6 +152,17 @@ fun EditorScreen(
     val showExportDialog by viewModel.showExportDialog.collectAsState()
     val showAddLayerDialog by viewModel.showAddLayerDialog.collectAsState()
     val initialAddLayerTab by viewModel.initialAddLayerTab.collectAsState()
+    val initialAddSideTool by viewModel.initialAddSideTool.collectAsState()
+    val isScalePositionLocked by viewModel.isScalePositionLocked.collectAsState()
+    val isZDepthLocked by viewModel.isZDepthLocked.collectAsState()
+    val lightStudioEditingClipId by viewModel.lightStudioEditingClipId.collectAsState()
+    val giphyStickers by viewModel.giphyStickers.collectAsState()
+    val isGiphyStickersLoading by viewModel.isGiphyStickersLoading.collectAsState()
+    val giphyStickersError by viewModel.giphyStickersError.collectAsState()
+    val giphyGifs by viewModel.giphyGifs.collectAsState()
+    val isGiphyGifsLoading by viewModel.isGiphyGifsLoading.collectAsState()
+    val giphyGifsError by viewModel.giphyGifsError.collectAsState()
+    val giphyDownloadingIds by viewModel.giphyDownloadingIds.collectAsState()
     val showProjectPicker by viewModel.showProjectPicker.collectAsState()
 
     val isPlayingMusicPreview by viewModel.audioSynthesizerEngine.isPlayingPreview.collectAsState()
@@ -184,7 +199,25 @@ fun EditorScreen(
 
     val showVoiceOverSheet by viewModel.showVoiceOverSheet.collectAsState()
     val studioSettings by StudioSettingsManager.settings.collectAsStateWithLifecycle()
+    val isSimpleUi = studioSettings.editorUiMode == EditorUiMode.SIMPLE
     val isProfessionalUi = studioSettings.editorUiMode == EditorUiMode.PROFESSIONAL
+    val visibleToolTabs = remember(isSimpleUi) {
+        if (isSimpleUi) {
+            listOf(
+                EditorToolTab.TIMELINE,
+                EditorToolTab.TRANSFORM,
+                EditorToolTab.SPEED,
+                EditorToolTab.COLOR_GRADING
+            )
+        } else {
+            EditorToolTab.entries.toList()
+        }
+    }
+    LaunchedEffect(isSimpleUi, activeToolTab) {
+        if (isSimpleUi && activeToolTab !in visibleToolTabs) {
+            viewModel.setToolTab(EditorToolTab.TIMELINE)
+        }
+    }
     val currentTheme by ThemeManager.currentTheme.collectAsStateWithLifecycle()
     val activeThemeName by ThemeManager.activeThemeName.collectAsStateWithLifecycle()
     val palette = studioPalette()
@@ -281,6 +314,7 @@ fun EditorScreen(
                         isTransformActive = activeToolTab == EditorToolTab.TRANSFORM,
                         is4kUpscaled = project.resolution == ExportResolution.UHD_4K,
                         isAiProcessing = isAiProcessing,
+                        isSimpleMode = isSimpleUi,
                         onOptionClick = { option ->
                             when (option) {
                                 EditorDockOption.ADD -> viewModel.openAddLayerOnTab(AddLayerTab.MEDIA)
@@ -292,6 +326,9 @@ fun EditorScreen(
                                 EditorDockOption.COLORIZE -> viewModel.setToolTab(EditorToolTab.COLOR_GRADING)
                                 EditorDockOption.DEPTH_CLOUD -> viewModel.applyCloudDepthPass(context)
                                 EditorDockOption.EDIT -> viewModel.setToolTab(EditorToolTab.TIMELINE)
+                                EditorDockOption.TEXT -> viewModel.openAddLayerWithSideTool(AddSidePanelTool.TEXT)
+                                EditorDockOption.AUDIO -> viewModel.openAddLayerOnTab(AddLayerTab.AUDIO)
+                                EditorDockOption.STICKERS -> viewModel.openAddLayerOnTab(AddLayerTab.STICKERS)
                                 EditorDockOption.EFFECTS -> viewModel.openEffectLibraryCategory("All")
                                 EditorDockOption.CAPTIONS -> viewModel.autoCaptionFromAudioTracks(context = context)
                                 EditorDockOption.FILTERS -> viewModel.setShowFiltersDialog(true)
@@ -485,71 +522,96 @@ fun EditorScreen(
                                 }
                             }
 
-                            Surface(
-                                color = palette.surfaceVariant,
-                                shape = RoundedCornerShape(6.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
-                                modifier = Modifier
-                                    .clickable { showThemePicker = true }
-                                    .testTag("editor_theme_button")
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
+                            if (!isSimpleUi) {
+                                Surface(
+                                    color = palette.surfaceVariant,
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
+                                    modifier = Modifier
+                                        .clickable { showThemePicker = true }
+                                        .testTag("editor_theme_button")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Palette,
-                                        contentDescription = "App Theme: $activeThemeName",
-                                        tint = palette.accentPrimary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Palette,
+                                            contentDescription = "App Theme: $activeThemeName",
+                                            tint = palette.accentPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    color = palette.surfaceVariant,
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
+                                    modifier = Modifier
+                                        .clickable { showVideoLibrarySheet = true }
+                                        .testTag("editor_video_library_button")
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.VideoLibrary,
+                                            contentDescription = "Video Library",
+                                            tint = palette.accentPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                 }
                             }
 
+                            val modeActiveHighlight = isProfessionalUi || isSimpleUi
                             Surface(
-                                color = palette.surfaceVariant,
-                                shape = RoundedCornerShape(6.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
-                                modifier = Modifier
-                                    .clickable { showVideoLibrarySheet = true }
-                                    .testTag("editor_video_library_button")
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.VideoLibrary,
-                                        contentDescription = "Video Library",
-                                        tint = palette.accentPrimary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                color = if (isProfessionalUi) palette.accentContainer else palette.surfaceVariant,
+                                color = if (modeActiveHighlight) palette.accentContainer else palette.surfaceVariant,
                                 shape = RoundedCornerShape(6.dp),
                                 border = androidx.compose.foundation.BorderStroke(
                                     width = 1.dp,
-                                    color = if (isProfessionalUi) palette.accentPrimary else palette.border
+                                    color = if (modeActiveHighlight) palette.accentPrimary else palette.border
                                 ),
                                 modifier = Modifier
                                     .clickable {
-                                        val nextMode = if (isProfessionalUi) EditorUiMode.STANDARD else EditorUiMode.PROFESSIONAL
+                                        val nextMode = when (studioSettings.editorUiMode) {
+                                            EditorUiMode.SIMPLE -> EditorUiMode.STANDARD
+                                            EditorUiMode.STANDARD -> EditorUiMode.PROFESSIONAL
+                                            EditorUiMode.PROFESSIONAL -> EditorUiMode.SIMPLE
+                                        }
                                         StudioSettingsManager.setEditorUiMode(nextMode, context)
                                     }
                                     .testTag("editor_toggle_ui_mode_button")
                             ) {
-                                Text(
-                                    text = if (isProfessionalUi) "PRO" else "STD",
-                                    color = if (isProfessionalUi) palette.onAccentContainer else palette.textSecondary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isSimpleUi) {
+                                        Icon(
+                                            imageVector = Icons.Default.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = palette.accentPrimary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                    val modeLabel = when (studioSettings.editorUiMode) {
+                                        EditorUiMode.SIMPLE -> "Simple"
+                                        EditorUiMode.STANDARD -> "Standard"
+                                        EditorUiMode.PROFESSIONAL -> "Pro"
+                                    }
+                                    Text(
+                                        text = modeLabel,
+                                        color = if (modeActiveHighlight) palette.onAccentContainer else palette.textSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
 
                             Surface(
@@ -649,11 +711,12 @@ fun EditorScreen(
                         playbackSpeed = playbackSpeed,
                         ramTransformLookup = { timeMs, clipId -> viewModel.getCachedRamTransform(timeMs, clipId) },
                         onCyclePreviewScale = { viewModel.cyclePreviewRenderScale() },
+                        showOverlayHud = !isSimpleUi,
                         modifier = Modifier.fillMaxSize()
                     )
 
                     // Pro Scopes floating HUD overlay
-                    if (showScopes) {
+                    if (showScopes && !isSimpleUi) {
                         val activeGrading = selectedClip?.colorGrading ?: project.masterColorGrading
                         ScopesVisualizer(
                             colorGradingSettings = activeGrading,
@@ -668,43 +731,111 @@ fun EditorScreen(
                     }
                 }
 
-                // 3. Mode Switcher Tabs (Timeline, Keyframe Graph, Text, Speed, Track, Color, 3D, Null & Cam)
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp),
-                    color = palette.surface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
-                ) {
-                    ScrollableTabRow(
-                        selectedTabIndex = activeToolTab.ordinal,
-                        containerColor = palette.surface,
-                        contentColor = palette.accentPrimary,
-                        edgePadding = 8.dp,
-                        indicator = { tabPositions ->
-                            TabRowDefaults.SecondaryIndicator(
-                                modifier = Modifier.tabIndicatorOffset(tabPositions[activeToolTab.ordinal]),
-                                color = palette.accentPrimary,
-                                height = 2.dp
-                            )
-                        },
-                        divider = {}
-                    ) {
-                        EditorToolTab.values().forEach { tab ->
-                            val isSelected = tab == activeToolTab
-                            Tab(
-                                selected = isSelected,
-                                onClick = { viewModel.setToolTab(tab) },
-                                modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
-                                text = {
+                // 3. Mode Switcher Tabs (In Simple mode, hidden during timeline editing; shows clean [Done] bar in secondary tools)
+                if (isSimpleUi) {
+                    if (activeToolTab != EditorToolTab.TIMELINE) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp),
+                            color = palette.surface,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Text(
-                                        text = tab.label,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) palette.accentPrimary else palette.textSecondary
+                                        text = activeToolTab.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = palette.accentPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                    Text(
+                                        text = "• Simple Mode",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary,
+                                        fontSize = 10.sp
                                     )
                                 }
-                            )
+                                Surface(
+                                    color = palette.accentPrimary,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .clickable { viewModel.setToolTab(EditorToolTab.TIMELINE) }
+                                        .testTag("simple_mode_done_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Done",
+                                            tint = palette.onAccentPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Done",
+                                            color = palette.onAccentPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp),
+                        color = palette.surface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
+                    ) {
+                        val selectedVisibleTabIdx = visibleToolTabs.indexOf(activeToolTab).coerceAtLeast(0)
+                        ScrollableTabRow(
+                            selectedTabIndex = selectedVisibleTabIdx,
+                            containerColor = palette.surface,
+                            contentColor = palette.accentPrimary,
+                            edgePadding = 8.dp,
+                            indicator = { tabPositions ->
+                                if (selectedVisibleTabIdx in tabPositions.indices) {
+                                    TabRowDefaults.SecondaryIndicator(
+                                        modifier = Modifier.tabIndicatorOffset(tabPositions[selectedVisibleTabIdx]),
+                                        color = palette.accentPrimary,
+                                        height = 2.dp
+                                    )
+                                }
+                            },
+                            divider = {}
+                        ) {
+                            visibleToolTabs.forEach { tab ->
+                                val isSelected = tab == activeToolTab
+                                Tab(
+                                    selected = isSelected,
+                                    onClick = { viewModel.setToolTab(tab) },
+                                    modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
+                                    text = {
+                                        Text(
+                                            text = tab.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSelected) palette.accentPrimary else palette.textSecondary
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -760,6 +891,9 @@ fun EditorScreen(
                                 onRenameTrack = { id, newName -> viewModel.renameTrack(id, newName) },
                                 onDeleteTrack = { id -> viewModel.deleteTrack(id) },
                                 onMoveClipTiming = { id, s, d -> viewModel.moveClipTimingFromOptions(id, s, d) },
+                                showAssistBar = !isSimpleUi,
+                                showKeyframeControls = !isSimpleUi,
+                                showLiveRamToggle = !isSimpleUi,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -768,15 +902,19 @@ fun EditorScreen(
                             MoveTransformPanel(
                                 selectedClip = selectedClip ?: resolvedTargetClip,
                                 currentTimeMs = transformTimeMs,
-                                onSetMoveValues = { x, y, z -> viewModel.setMovePosition(x, y, z) },
+                                onSetMoveValues = { x, y, z -> viewModel.setMovePosition(x, y, z, respectZLock = true) },
                                 onSetRotationValue = { deg -> viewModel.setRotationValue(deg) },
                                 onSetScaleValues = { sx, sy -> viewModel.setScaleValues(sx, sy) },
                                 onSetSkewValues = { sx, sy -> viewModel.setSkewValues(sx, sy) },
                                 onToggleKeyframe = { mode -> viewModel.toggleTransformPadKeyframe(mode) },
-                                onResetMode = { mode -> viewModel.resetTransformPadMode(mode) },
+                                onResetMode = { mode -> viewModel.resetTransformPadMode(mode, respectZLock = true) },
                                 onOpenTimeline = { viewModel.setToolTab(EditorToolTab.TIMELINE) },
                                 modifier = Modifier.fillMaxSize(),
-                                onAdjustMoveDelta = { dx, dy, dz -> viewModel.adjustMoveDelta(dx, dy, dz) },
+                                isScalePositionLocked = isScalePositionLocked,
+                                onToggleScalePositionLock = { viewModel.toggleScalePositionLock() },
+                                isZDepthLocked = isZDepthLocked,
+                                onToggleZDepthLock = { viewModel.toggleZDepthLock() },
+                                onAdjustMoveDelta = { dx, dy, dz -> viewModel.adjustMoveDelta(dx, dy, dz, respectZLock = true) },
                                 onAdjustRotationDelta = { deltaDeg -> viewModel.adjustRotationDelta(deltaDeg) },
                                 onAdjustScaleFactor = { fx, fy, linked -> viewModel.adjustScaleFactor(fx, fy, linked) },
                                 onAdjustSkewDelta = { dSkewX, dSkewY -> viewModel.adjustSkewDelta(dSkewX, dSkewY) }
@@ -945,7 +1083,7 @@ fun EditorScreen(
                                         TextEditorPanel(
                                             selectedClip = activeClip,
                                             onUpdateTextConfig = { cfg -> viewModel.updateClipTextConfig(cfg) },
-                                            onOpenAddTextModal = { viewModel.openAddLayerOnTab(AddLayerTab.ELEMENT) },
+                                            onOpenAddTextModal = { viewModel.openAddLayerWithSideTool(AddSidePanelTool.TEXT) },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .weight(1f)
@@ -960,6 +1098,7 @@ fun EditorScreen(
                                             onUpdateShapeConfig = { cid, cfg -> viewModel.updateShapeConfig(cid, cfg) },
                                             onUpdateLightConfig = { cid, cfg -> viewModel.updateLightConfig(cid, cfg) },
                                             onUpdateBlendMode = { cid, mode -> viewModel.updateClipBlendMode(cid, mode) },
+                                            onOpenLightStudio = { cid -> viewModel.openLightStudioForClip(cid) },
                                             onUpdateMotionBlur = { cid, mb -> viewModel.updateClipMotionBlur(cid, mb) },
                                             onGenerateProxy = { cid -> viewModel.generateProxyForClip(context, cid) },
                                             useProxies = useProxies,
@@ -990,6 +1129,7 @@ fun EditorScreen(
                                     onUpdateShapeConfig = { cid, cfg -> viewModel.updateShapeConfig(cid, cfg) },
                                     onUpdateLightConfig = { cid, cfg -> viewModel.updateLightConfig(cid, cfg) },
                                     onUpdateBlendMode = { cid, mode -> viewModel.updateClipBlendMode(cid, mode) },
+                                    onOpenLightStudio = { cid -> viewModel.openLightStudioForClip(cid) },
                                     onUpdateMotionBlur = { cid, mb -> viewModel.updateClipMotionBlur(cid, mb) },
                                     onGenerateProxy = { cid -> viewModel.generateProxyForClip(context, cid) },
                                     useProxies = useProxies,
@@ -1115,6 +1255,7 @@ fun EditorScreen(
             AddLayerDialog(
                 currentTimeMs = viewModel.playbackEngine.currentTimeMs.value,
                 initialTab = initialAddLayerTab,
+                initialSideTool = initialAddSideTool,
                 onAddClip = { clip ->
                     viewModel.onAddLayerClipConfirmed(clip)
                 },
@@ -1149,6 +1290,23 @@ fun EditorScreen(
                 onPreviewNewgrounds = { track -> viewModel.previewNewgroundsTrack(context, track) },
                 onDownloadNewgrounds = { track, importToTimeline ->
                     viewModel.downloadAndImportNewgroundsTrack(context, track, importToTimeline)
+                },
+                giphyStickers = giphyStickers,
+                isGiphyStickersLoading = isGiphyStickersLoading,
+                giphyStickersError = giphyStickersError,
+                giphyGifs = giphyGifs,
+                isGiphyGifsLoading = isGiphyGifsLoading,
+                giphyGifsError = giphyGifsError,
+                giphyDownloadingIds = giphyDownloadingIds,
+                isGiphyKeyConfigured = viewModel.isGiphyKeyConfigured(),
+                onSearchGiphyStickers = { q -> viewModel.searchGiphyStickers(q) },
+                onSearchGiphyGifs = { q -> viewModel.searchGiphyGifs(q) },
+                onSelectGiphyMedia = { item ->
+                    viewModel.downloadAndImportGiphyMedia(
+                        context = context,
+                        item = item,
+                        onComplete = { viewModel.setShowAddLayer(false) }
+                    )
                 }
             )
         }
@@ -1357,6 +1515,20 @@ fun EditorScreen(
                     viewModel.setClipTransition(transitionTarget.id, trans)
                 },
                 onDismiss = { viewModel.dismissTransitionEditor() }
+            )
+        }
+
+        val lightStudioTarget = lightStudioEditingClipId?.let { project.findClip(it) }
+        if (lightStudioTarget != null && lightStudioTarget.type == ClipType.LIGHT) {
+            LightStudioEditDialog(
+                initialConfig = lightStudioTarget.lightConfig ?: com.kidgamer0022.supernova.model.LightConfig(),
+                initialBlendMode = lightStudioTarget.blendMode,
+                onConfirm = { updatedLightCfg, updatedBlend ->
+                    viewModel.updateLightConfig(lightStudioTarget.id, updatedLightCfg)
+                    viewModel.updateClipBlendMode(lightStudioTarget.id, updatedBlend)
+                    viewModel.closeLightStudio()
+                },
+                onDismiss = { viewModel.closeLightStudio() }
             )
         }
 

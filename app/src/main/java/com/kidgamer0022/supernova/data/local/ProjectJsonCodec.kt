@@ -25,6 +25,9 @@ import com.kidgamer0022.supernova.model.Keyframe
 import com.kidgamer0022.supernova.model.KeyframeTrack
 import com.kidgamer0022.supernova.model.Library3DModel
 import com.kidgamer0022.supernova.model.LightConfig
+import com.kidgamer0022.supernova.model.LightEasingCurve
+import com.kidgamer0022.supernova.model.LightPresetStyle
+import com.kidgamer0022.supernova.model.LightTransitionAnim
 import com.kidgamer0022.supernova.model.LightType
 import com.kidgamer0022.supernova.model.LutPreset
 import com.kidgamer0022.supernova.model.MaskConfig
@@ -388,6 +391,16 @@ object ProjectJsonCodec {
                 put("pulsing", lc.pulsing)
                 put("pulseSpeed", lc.pulseSpeed.toDouble())
                 put("blendAdd", lc.blendAdd)
+                put("presetStyle", lc.presetStyle.name)
+                put("rays", lc.rays.toDouble())
+                put("glowAmount", lc.glowAmount.toDouble())
+                put("falloff", lc.falloff.toDouble())
+                put("blendAmount", lc.blendAmount.toDouble())
+                put("positionAnchorIndex", lc.positionAnchorIndex)
+                put("inAnimation", lc.inAnimation.name)
+                put("outAnimation", lc.outAnimation.name)
+                put("animDurationSec", lc.animDurationSec.toDouble())
+                put("curveType", lc.curveType.name)
             })
         }
 
@@ -640,8 +653,16 @@ object ProjectJsonCodec {
         }
 
         val lightConfig = obj.optJSONObject("lightConfig")?.let { lc ->
+            val legacyType = safeEnum(lc.optString("type"), LightType.POINT)
+            val fallbackPreset = when (legacyType) {
+                LightType.POINT -> LightPresetStyle.LENS_FLARE
+                LightType.SPOTLIGHT -> LightPresetStyle.SPOTLIGHT
+                LightType.SUNBEAM -> LightPresetStyle.LIGHT_RAYS
+                LightType.LIGHT_LEAK -> LightPresetStyle.LIGHT_HAZE
+                LightType.AMBIENT -> LightPresetStyle.AMBIENT_LIGHT
+            }
             LightConfig(
-                type = safeEnum(lc.optString("type"), LightType.POINT),
+                type = legacyType,
                 colorHex = lc.optLong("colorHex", 0xFFFFB020),
                 intensity = lc.optDouble("intensity", 1.0).toFloat(),
                 radius = lc.optDouble("radius", 220.0).toFloat(),
@@ -650,7 +671,17 @@ object ProjectJsonCodec {
                 feather = lc.optDouble("feather", 0.65).toFloat(),
                 pulsing = lc.optBoolean("pulsing", false),
                 pulseSpeed = lc.optDouble("pulseSpeed", 1.0).toFloat(),
-                blendAdd = lc.optBoolean("blendAdd", true)
+                blendAdd = lc.optBoolean("blendAdd", true),
+                presetStyle = safeEnum(lc.optString("presetStyle"), fallbackPreset),
+                rays = lc.optDouble("rays", 0.75).toFloat(),
+                glowAmount = lc.optDouble("glowAmount", 0.60).toFloat(),
+                falloff = lc.optDouble("falloff", 0.80).toFloat(),
+                blendAmount = lc.optDouble("blendAmount", 1.0).toFloat(),
+                positionAnchorIndex = lc.optInt("positionAnchorIndex", 1).coerceIn(0, 5),
+                inAnimation = safeEnum(lc.optString("inAnimation"), LightTransitionAnim.FADE_IN),
+                outAnimation = safeEnum(lc.optString("outAnimation"), LightTransitionAnim.FADE_OUT),
+                animDurationSec = lc.optDouble("animDurationSec", 0.5).toFloat(),
+                curveType = safeEnum(lc.optString("curveType"), LightEasingCurve.EASE_IN_OUT)
             )
         }
 
@@ -862,6 +893,7 @@ object ProjectJsonCodec {
         obj.put("hsl", hslObj)
         obj.put("lutPreset", cg.lutPreset.name)
         obj.put("lutIntensity", cg.lutIntensity.toDouble())
+        obj.put("opacity", cg.opacity.toDouble())
         return obj
     }
 
@@ -915,7 +947,8 @@ object ProjectJsonCodec {
             blueCurve = decCurve("blueCurve"),
             hslAdjustments = hslMap,
             lutPreset = safeEnum(obj.optString("lutPreset"), LutPreset.NONE),
-            lutIntensity = obj.optDouble("lutIntensity", 1.0).toFloat()
+            lutIntensity = obj.optDouble("lutIntensity", 1.0).toFloat(),
+            opacity = obj.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
         )
     }
 
