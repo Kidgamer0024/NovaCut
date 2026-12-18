@@ -114,8 +114,10 @@ fun MoveTransformPanel(
     onAdjustSkewDelta: ((dSkewX: Float, dSkewY: Float) -> Unit)? = null,
     isScalePositionLocked: Boolean = false,
     onToggleScalePositionLock: () -> Unit = {},
-    isZDepthLocked: Boolean = true,
-    onToggleZDepthLock: () -> Unit = {}
+    isZPositionLocked: Boolean = true,
+    onToggleZPositionLock: () -> Unit = {},
+    isRotatePositionLocked: Boolean = false,
+    onToggleRotatePositionLock: () -> Unit = {}
 ) {
     val palette = studioPalette()
     var activeMode by remember { mutableStateOf(TransformPadMode.MOVE) }
@@ -124,12 +126,6 @@ fun MoveTransformPanel(
     var isScaleLinked by remember { mutableStateOf(true) }
     var isDraggingPad by remember { mutableStateOf(false) }
     var lastTouchPos by remember { mutableStateOf<Offset?>(null) }
-
-    LaunchedEffect(isZDepthLocked) {
-        if (isZDepthLocked && moveSubAxis == MoveSubAxis.Z) {
-            moveSubAxis = MoveSubAxis.XY
-        }
-    }
 
     if (selectedClip == null) {
         Box(
@@ -173,7 +169,6 @@ fun MoveTransformPanel(
     val latestEvaluated by rememberUpdatedState(evaluated)
     val latestMode by rememberUpdatedState(activeMode)
     val latestMoveSubAxis by rememberUpdatedState(moveSubAxis)
-    val latestZDepthLocked by rememberUpdatedState(isZDepthLocked)
     val latestScaleLinked by rememberUpdatedState(isScaleLinked)
     val latestOnSetMoveValues by rememberUpdatedState(onSetMoveValues)
     val latestOnSetRotationValue by rememberUpdatedState(onSetRotationValue)
@@ -191,15 +186,15 @@ fun MoveTransformPanel(
     }
 
     val applyMoveDelta: (Float, Float, Float?) -> Unit = { dx, dy, dz ->
-        val safeDz = if (latestZDepthLocked) null else dz
         val adjust = latestAdjustMoveDelta
         if (adjust != null) {
-            adjust(dx, dy, safeDz)
+            adjust(dx, dy, dz)
         } else {
             val cur = workingTransform.value
-            val nextX = AnimatableProperty.POSITION_X.sanitizeValue(cur.positionX + dx)
-            val nextY = AnimatableProperty.POSITION_Y.sanitizeValue(cur.positionY + dy)
-            val nextZ = safeDz?.let { AnimatableProperty.POSITION_Z.sanitizeValue(cur.positionZ + it) }
+            val lockXy = isZPositionLocked && dz != null && abs(dz) > 0.001f
+            val nextX = if (lockXy) cur.positionX else AnimatableProperty.POSITION_X.sanitizeValue(cur.positionX + dx)
+            val nextY = if (lockXy) cur.positionY else AnimatableProperty.POSITION_Y.sanitizeValue(cur.positionY + dy)
+            val nextZ = dz?.let { AnimatableProperty.POSITION_Z.sanitizeValue(cur.positionZ + it) }
             workingTransform.value = cur.copy(
                 positionX = nextX,
                 positionY = nextY,
@@ -341,11 +336,11 @@ fun MoveTransformPanel(
                             },
                             isScalePositionLocked = isScalePositionLocked,
                             onToggleScalePositionLock = onToggleScalePositionLock,
-                            isZDepthLocked = isZDepthLocked,
-                            onToggleZDepthLock = onToggleZDepthLock,
-                            onSetMoveValues = { x, y, z ->
-                                onSetMoveValues(x, y, if (isZDepthLocked) null else z)
-                            },
+                            isZPositionLocked = isZPositionLocked,
+                            onToggleZPositionLock = onToggleZPositionLock,
+                            isRotatePositionLocked = isRotatePositionLocked,
+                            onToggleRotatePositionLock = onToggleRotatePositionLock,
+                            onSetMoveValues = onSetMoveValues,
                             onSetRotationValue = onSetRotationValue,
                             onSetScaleValues = onSetScaleValues,
                             onSetSkewValues = onSetSkewValues,
@@ -367,8 +362,10 @@ fun MoveTransformPanel(
                             },
                             isScalePositionLocked = isScalePositionLocked,
                             onToggleScalePositionLock = onToggleScalePositionLock,
-                            isZDepthLocked = isZDepthLocked,
-                            onToggleZDepthLock = onToggleZDepthLock,
+                            isZPositionLocked = isZPositionLocked,
+                            onToggleZPositionLock = onToggleZPositionLock,
+                            isRotatePositionLocked = isRotatePositionLocked,
+                            onToggleRotatePositionLock = onToggleRotatePositionLock,
                             onApplyMoveDelta = { dx, dy, dz -> applyMoveDelta(dx, dy, dz) },
                             onResetMoveXY = { onSetMoveValues(0f, 0f, null) },
                             onApplyRotationDelta = { dDeg -> applyRotationDelta(dDeg) },
@@ -417,7 +414,7 @@ fun MoveTransformPanel(
                                             lastTouchPos = change.position
                                             when (latestMode) {
                                                 TransformPadMode.MOVE -> {
-                                                    if (latestMoveSubAxis == MoveSubAxis.Z && !latestZDepthLocked) {
+                                                    if (latestMoveSubAxis == MoveSubAxis.Z) {
                                                         val deltaZ = (dragAmount.x - dragAmount.y) * 0.85f
                                                         applyMoveDelta(0f, 0f, deltaZ)
                                                     } else {
@@ -461,21 +458,21 @@ fun MoveTransformPanel(
                                             posY = evaluated.positionY,
                                             posZ = evaluated.positionZ,
                                             activeSubAxis = moveSubAxis,
-                                            isZDepthLocked = isZDepthLocked,
-                                            onToggleZDepthLock = onToggleZDepthLock,
+                                            isZPositionLocked = isZPositionLocked,
+                                            onToggleZPositionLock = onToggleZPositionLock,
                                             onSelectSubAxis = { axis ->
-                                                moveSubAxis = if (isZDepthLocked) MoveSubAxis.XY else axis
+                                                moveSubAxis = axis
                                             },
                                             onScrubZ = { deltaZ ->
-                                                if (!isZDepthLocked) {
-                                                    applyMoveDelta(0f, 0f, deltaZ)
-                                                }
+                                                applyMoveDelta(0f, 0f, deltaZ)
                                             }
                                         )
                                     }
                                     TransformPadMode.ROTATE -> {
                                         RotateReadoutBar(
                                             rotationDeg = evaluated.rotation,
+                                            isPositionLocked = isRotatePositionLocked,
+                                            onTogglePositionLock = onToggleRotatePositionLock,
                                             onStepRotation = { delta ->
                                                 applyRotationDelta(delta)
                                             },
@@ -524,12 +521,17 @@ fun MoveTransformPanel(
                             }
 
                             val centerHint = when (activeMode) {
-                                TransformPadMode.MOVE -> if (moveSubAxis == MoveSubAxis.Z && !isZDepthLocked) {
-                                    "Slide here to adjust layer depth (Z)"
+                                TransformPadMode.MOVE -> if (moveSubAxis == MoveSubAxis.Z) {
+                                    if (isZPositionLocked) "Slide here to adjust Z depth (XY locked)"
+                                    else "Slide here to adjust layer depth (Z)"
                                 } else {
                                     "Slide here to move the layer"
                                 }
-                                TransformPadMode.ROTATE -> "Slide here to rotate the layer"
+                                TransformPadMode.ROTATE -> if (isRotatePositionLocked) {
+                                    "Slide to rotate (position locked)"
+                                } else {
+                                    "Slide here to rotate the layer"
+                                }
                                 TransformPadMode.SCALE -> when {
                                     isScalePositionLocked && isScaleLinked -> "Slide to scale (position locked)"
                                     isScaleLinked -> "Slide here to scale the layer"
@@ -713,16 +715,15 @@ private fun MoveReadoutBar(
     posY: Float,
     posZ: Float,
     activeSubAxis: MoveSubAxis,
-    isZDepthLocked: Boolean,
-    onToggleZDepthLock: () -> Unit,
+    isZPositionLocked: Boolean,
+    onToggleZPositionLock: () -> Unit,
     onSelectSubAxis: (MoveSubAxis) -> Unit,
     onScrubZ: (Float) -> Unit
 ) {
     val palette = studioPalette()
     val xyActive = activeSubAxis == MoveSubAxis.XY
-    val zActive = activeSubAxis == MoveSubAxis.Z && !isZDepthLocked
+    val zActive = activeSubAxis == MoveSubAxis.Z
     val latestOnScrubZ by rememberUpdatedState(onScrubZ)
-    val latestZLocked by rememberUpdatedState(isZDepthLocked)
 
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -773,7 +774,7 @@ private fun MoveReadoutBar(
             }
         }
 
-        // Single pill [ z ] (only interactive when unlocked)
+        // Single pill [ z ] (always interactive)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Surface(
                 color = if (zActive) palette.surfaceVariant else palette.surface,
@@ -783,17 +784,14 @@ private fun MoveReadoutBar(
                     if (zActive) palette.accentPrimary.copy(alpha = 0.55f) else palette.border
                 ),
                 modifier = Modifier
-                    .alpha(if (isZDepthLocked) 0.55f else 1f)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = !isZDepthLocked) {
+                    .clickable {
                         onSelectSubAxis(if (zActive) MoveSubAxis.XY else MoveSubAxis.Z)
                     }
-                    .pointerInput(isZDepthLocked) {
+                    .pointerInput(Unit) {
                         detectHorizontalDragGestures { change, dragAmount ->
-                            if (!latestZLocked) {
-                                change.consume()
-                                latestOnScrubZ(dragAmount)
-                            }
+                            change.consume()
+                            latestOnScrubZ(dragAmount)
                         }
                     }
                     .testTag("move_z_pill")
@@ -809,38 +807,54 @@ private fun MoveReadoutBar(
             }
             Spacer(modifier = Modifier.height(3.dp))
             Text(
-                text = if (isZDepthLocked) "z locked" else "z",
+                text = "z",
                 color = if (zActive) palette.accentPrimary else palette.textMuted,
                 fontSize = 10.sp,
                 fontStyle = FontStyle.Italic
             )
         }
 
-        // Lock / Unlock Z layer depth button
-        Surface(
-            color = if (isZDepthLocked) palette.accentContainer else palette.surfaceVariant,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(
-                1.dp,
-                if (isZDepthLocked) palette.accentPrimary else palette.border
-            ),
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(role = Role.Switch) { onToggleZDepthLock() }
-                .testTag("move_z_lock_toggle")
-        ) {
-            Box(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center
+        // Lock XY position during Z layer depth adjustment
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(
+                color = if (isZPositionLocked) palette.accentContainer else palette.surfaceVariant,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isZPositionLocked) palette.accentPrimary else palette.border
+                ),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Switch) { onToggleZPositionLock() }
+                    .testTag("move_z_lock_toggle")
             ) {
-                Icon(
-                    imageVector = if (isZDepthLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                    contentDescription = if (isZDepthLocked) "Unlock Z layer depth movement" else "Lock Z layer depth movement",
-                    tint = if (isZDepthLocked) palette.accentPrimary else palette.textSecondary,
-                    modifier = Modifier.size(15.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isZPositionLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = if (isZPositionLocked) "Unlock XY position during Z depth" else "Lock XY position during Z depth",
+                        tint = if (isZPositionLocked) palette.accentPrimary else palette.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "XY",
+                        color = if (isZPositionLocked) palette.accentPrimary else palette.textSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = if (isZPositionLocked) "locked" else "free",
+                color = if (isZPositionLocked) palette.accentPrimary else palette.textMuted,
+                fontSize = 10.sp,
+                fontStyle = FontStyle.Italic
+            )
         }
     }
 }
@@ -848,13 +862,15 @@ private fun MoveReadoutBar(
 @Composable
 private fun RotateReadoutBar(
     rotationDeg: Float,
+    isPositionLocked: Boolean,
+    onTogglePositionLock: () -> Unit,
     onStepRotation: (Float) -> Unit,
     onScrubRotation: (Float) -> Unit
 ) {
     val palette = studioPalette()
     val latestOnScrubRotation by rememberUpdatedState(onScrubRotation)
     Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.Top
     ) {
         Surface(
@@ -862,6 +878,7 @@ private fun RotateReadoutBar(
             shape = RoundedCornerShape(8.dp),
             border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(8.dp))
                 .clickable { onStepRotation(-45f) }
         ) {
@@ -894,7 +911,7 @@ private fun RotateReadoutBar(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 )
             }
             Spacer(modifier = Modifier.height(3.dp))
@@ -906,6 +923,7 @@ private fun RotateReadoutBar(
             shape = RoundedCornerShape(8.dp),
             border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(8.dp))
                 .clickable { onStepRotation(45f) }
         ) {
@@ -915,6 +933,46 @@ private fun RotateReadoutBar(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+            )
+        }
+
+        // Lock position during rotation toggle button
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(
+                color = if (isPositionLocked) palette.accentContainer else palette.surfaceVariant,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, if (isPositionLocked) palette.accentPrimary else palette.border),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Switch) { onTogglePositionLock() }
+                    .testTag("rotate_position_lock_toggle")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isPositionLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = if (isPositionLocked) "Position Locked During Rotation" else "Lock Position During Rotation",
+                        tint = if (isPositionLocked) palette.accentPrimary else palette.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Pos",
+                        color = if (isPositionLocked) palette.accentPrimary else palette.textSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = if (isPositionLocked) "locked" else "free",
+                color = if (isPositionLocked) palette.accentPrimary else palette.textMuted,
+                fontSize = 10.sp,
+                fontStyle = FontStyle.Italic
             )
         }
     }

@@ -610,7 +610,6 @@ fun ProfessionalWorkspace(
                     onOpenSplitParts = { viewModel.setShowSplitPartsDialog(true) },
                     onOpenVolume = { viewModel.setShowVolumeDialog(true) },
                     onOpenAnimations = { viewModel.setShowAnimationsDialog(true) },
-                    onOpenBeats = { viewModel.setShowBeatsDialog(true) },
                     onToggleLink = { viewModel.toggleSelectedClipLink() },
                     onDeleteClip = { viewModel.deleteSelectedClip() },
                     modifier = Modifier
@@ -1373,7 +1372,6 @@ private fun ProfessionalToolRail(
     onOpenSplitParts: () -> Unit,
     onOpenVolume: () -> Unit,
     onOpenAnimations: () -> Unit,
-    onOpenBeats: () -> Unit,
     onToggleLink: () -> Unit,
     onDeleteClip: () -> Unit,
     modifier: Modifier = Modifier
@@ -1622,12 +1620,6 @@ private fun ProfessionalToolRail(
                     icon = Icons.Default.AutoFixHigh,
                     onClick = onOpenAnimations,
                     tag = "pro_rail_clip_animate"
-                )
-                ProRailButton(
-                    label = "Beats",
-                    icon = Icons.Default.MusicNote,
-                    onClick = onOpenBeats,
-                    tag = "pro_rail_clip_beats"
                 )
                 ProRailButton(
                     label = "Link",

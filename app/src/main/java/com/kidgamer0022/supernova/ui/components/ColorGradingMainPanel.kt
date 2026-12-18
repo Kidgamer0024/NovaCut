@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Timeline
@@ -30,6 +31,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,9 +45,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kidgamer0022.supernova.engine.KeyframeEvaluator
+import com.kidgamer0022.supernova.model.AnimatableProperty
+import com.kidgamer0022.supernova.model.ClipItem
 import com.kidgamer0022.supernova.model.ColorGradingSettings
 import com.kidgamer0022.supernova.model.LutPreset
 import com.kidgamer0022.supernova.ui.theme.studioPalette
+import kotlin.math.roundToInt
 
 enum class GradingSubTab(val label: String) {
     WHEELS("3-Way Wheels"),
@@ -60,10 +66,16 @@ fun ColorGradingMainPanel(
     settings: ColorGradingSettings,
     onUpdateSettings: (ColorGradingSettings) -> Unit,
     modifier: Modifier = Modifier,
-    onOpenAiColorist: (() -> Unit)? = null
+    onOpenAiColorist: (() -> Unit)? = null,
+    selectedClip: ClipItem? = null,
+    currentTimeMs: Long = 0L,
+    onToggleKeyframe: ((AnimatableProperty) -> Unit)? = null
 ) {
     val palette = studioPalette()
     var subTab by remember { mutableStateOf(GradingSubTab.WHEELS) }
+    val liveSettings = remember(settings, selectedClip, currentTimeMs) {
+        selectedClip?.let { KeyframeEvaluator.evaluateColorGrading(it, settings, currentTimeMs) } ?: settings
+    }
 
     Column(
         modifier = modifier
@@ -164,14 +176,14 @@ fun ColorGradingMainPanel(
             }
         }
 
-        // Direct Opacity slider in Color Grading panel
+        // Direct Opacity slider in Color Grading panel with Keyframe Diamond
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp)
-                .height(34.dp),
+                .height(36.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = "Opacity",
@@ -180,8 +192,8 @@ fun ColorGradingMainPanel(
                 fontSize = 11.sp
             )
             Slider(
-                value = settings.opacity.coerceIn(0f, 1f),
-                onValueChange = { onUpdateSettings(settings.copy(opacity = it.coerceIn(0f, 1f))) },
+                value = liveSettings.opacity.coerceIn(0f, 1f),
+                onValueChange = { onUpdateSettings(liveSettings.copy(opacity = it.coerceIn(0f, 1f))) },
                 valueRange = 0f..1f,
                 colors = SliderDefaults.colors(
                     thumbColor = palette.accentPrimary,
@@ -193,10 +205,16 @@ fun ColorGradingMainPanel(
                     .testTag("color_grading_opacity_slider")
             )
             Text(
-                text = "${(settings.opacity.coerceIn(0f, 1f) * 100f).toInt()}%",
+                text = "${(liveSettings.opacity.coerceIn(0f, 1f) * 100f).roundToInt()}%",
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.accentPrimary,
                 fontSize = 11.sp
+            )
+            GradingKeyframeDiamondButton(
+                property = AnimatableProperty.GRADE_OPACITY,
+                selectedClip = selectedClip,
+                currentTimeMs = currentTimeMs,
+                onToggleKeyframe = onToggleKeyframe
             )
         }
 
@@ -204,34 +222,37 @@ fun ColorGradingMainPanel(
         when (subTab) {
             GradingSubTab.WHEELS -> {
                 ColorWheelsEditor(
-                    lift = settings.lift,
-                    gamma = settings.gamma,
-                    gain = settings.gain,
-                    offset = settings.offset,
-                    onUpdateLift = { onUpdateSettings(settings.copy(lift = it)) },
-                    onUpdateGamma = { onUpdateSettings(settings.copy(gamma = it)) },
-                    onUpdateGain = { onUpdateSettings(settings.copy(gain = it)) },
-                    onUpdateOffset = { onUpdateSettings(settings.copy(offset = it)) }
+                    lift = liveSettings.lift,
+                    gamma = liveSettings.gamma,
+                    gain = liveSettings.gain,
+                    offset = liveSettings.offset,
+                    onUpdateLift = { onUpdateSettings(liveSettings.copy(lift = it)) },
+                    onUpdateGamma = { onUpdateSettings(liveSettings.copy(gamma = it)) },
+                    onUpdateGain = { onUpdateSettings(liveSettings.copy(gain = it)) },
+                    onUpdateOffset = { onUpdateSettings(liveSettings.copy(offset = it)) }
                 )
             }
             GradingSubTab.PRIMARIES -> {
                 PrimariesSlidersView(
-                    settings = settings,
-                    onUpdateSettings = onUpdateSettings
+                    settings = liveSettings,
+                    onUpdateSettings = onUpdateSettings,
+                    selectedClip = selectedClip,
+                    currentTimeMs = currentTimeMs,
+                    onToggleKeyframe = onToggleKeyframe
                 )
             }
             GradingSubTab.CURVES -> {
                 ColorCurvesEditor(
-                    masterCurve = settings.masterCurve,
-                    redCurve = settings.redCurve,
-                    greenCurve = settings.greenCurve,
-                    blueCurve = settings.blueCurve,
+                    masterCurve = liveSettings.masterCurve,
+                    redCurve = liveSettings.redCurve,
+                    greenCurve = liveSettings.greenCurve,
+                    blueCurve = liveSettings.blueCurve,
                     onUpdateCurve = { channel, curve ->
                         val updated = when (channel) {
-                            CurveChannel.MASTER -> settings.copy(masterCurve = curve)
-                            CurveChannel.RED -> settings.copy(redCurve = curve)
-                            CurveChannel.GREEN -> settings.copy(greenCurve = curve)
-                            CurveChannel.BLUE -> settings.copy(blueCurve = curve)
+                            CurveChannel.MASTER -> liveSettings.copy(masterCurve = curve)
+                            CurveChannel.RED -> liveSettings.copy(redCurve = curve)
+                            CurveChannel.GREEN -> liveSettings.copy(greenCurve = curve)
+                            CurveChannel.BLUE -> liveSettings.copy(blueCurve = curve)
                         }
                         onUpdateSettings(updated)
                     }
@@ -239,20 +260,23 @@ fun ColorGradingMainPanel(
             }
             GradingSubTab.HSL -> {
                 HslSecondaryEditor(
-                    adjustments = settings.hslAdjustments,
+                    adjustments = liveSettings.hslAdjustments,
                     onUpdateAdjustment = { band, adj ->
-                        val updatedMap = settings.hslAdjustments.toMutableMap()
+                        val updatedMap = liveSettings.hslAdjustments.toMutableMap()
                         updatedMap[band] = adj
-                        onUpdateSettings(settings.copy(hslAdjustments = updatedMap))
+                        onUpdateSettings(liveSettings.copy(hslAdjustments = updatedMap))
                     }
                 )
             }
             GradingSubTab.LUTS -> {
                 LutPresetsView(
-                    activePreset = settings.lutPreset,
-                    intensity = settings.lutIntensity,
-                    onSelectPreset = { preset -> onUpdateSettings(settings.copy(lutPreset = preset)) },
-                    onUpdateIntensity = { intensity -> onUpdateSettings(settings.copy(lutIntensity = intensity)) }
+                    activePreset = liveSettings.lutPreset,
+                    intensity = liveSettings.lutIntensity,
+                    onSelectPreset = { preset -> onUpdateSettings(liveSettings.copy(lutPreset = preset)) },
+                    onUpdateIntensity = { intensity -> onUpdateSettings(liveSettings.copy(lutIntensity = intensity)) },
+                    selectedClip = selectedClip,
+                    currentTimeMs = currentTimeMs,
+                    onToggleKeyframe = onToggleKeyframe
                 )
             }
         }
@@ -260,9 +284,43 @@ fun ColorGradingMainPanel(
 }
 
 @Composable
+internal fun GradingKeyframeDiamondButton(
+    property: AnimatableProperty,
+    selectedClip: ClipItem?,
+    currentTimeMs: Long,
+    onToggleKeyframe: ((AnimatableProperty) -> Unit)?
+) {
+    if (selectedClip == null || onToggleKeyframe == null) return
+    val palette = studioPalette()
+    val hasKeyAtPlayhead = selectedClip.hasKeyframeAt(property, currentTimeMs)
+    val hasTrack = selectedClip.keyframeTracks[property]?.keyframes?.isNotEmpty() == true
+    val tintColor = when {
+        hasKeyAtPlayhead -> palette.accentPrimary
+        hasTrack -> palette.accentSecondary
+        else -> palette.textMuted.copy(alpha = 0.72f)
+    }
+    IconButton(
+        onClick = { onToggleKeyframe(property) },
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("color_grading_kf_${property.name.lowercase()}")
+    ) {
+        Icon(
+            imageVector = Icons.Default.Diamond,
+            contentDescription = if (hasKeyAtPlayhead) "Remove ${property.displayName} keyframe" else "Add ${property.displayName} keyframe",
+            tint = tintColor,
+            modifier = Modifier.size(15.dp)
+        )
+    }
+}
+
+@Composable
 private fun PrimariesSlidersView(
     settings: ColorGradingSettings,
-    onUpdateSettings: (ColorGradingSettings) -> Unit
+    onUpdateSettings: (ColorGradingSettings) -> Unit,
+    selectedClip: ClipItem? = null,
+    currentTimeMs: Long = 0L,
+    onToggleKeyframe: ((AnimatableProperty) -> Unit)? = null
 ) {
     LazyColumn(
         modifier = Modifier
@@ -276,7 +334,11 @@ private fun PrimariesSlidersView(
                 value = settings.exposure,
                 valueRange = -2.0f..2.0f,
                 formattedValue = String.format("%+.2f EV", settings.exposure),
-                onValueChange = { onUpdateSettings(settings.copy(exposure = it)) }
+                onValueChange = { onUpdateSettings(settings.copy(exposure = it)) },
+                property = AnimatableProperty.GRADE_EXPOSURE,
+                selectedClip = selectedClip,
+                currentTimeMs = currentTimeMs,
+                onToggleKeyframe = onToggleKeyframe
             )
         }
         item {
@@ -285,7 +347,11 @@ private fun PrimariesSlidersView(
                 value = settings.contrast,
                 valueRange = 0.5f..2.0f,
                 formattedValue = String.format("%.2f", settings.contrast),
-                onValueChange = { onUpdateSettings(settings.copy(contrast = it)) }
+                onValueChange = { onUpdateSettings(settings.copy(contrast = it)) },
+                property = AnimatableProperty.GRADE_CONTRAST,
+                selectedClip = selectedClip,
+                currentTimeMs = currentTimeMs,
+                onToggleKeyframe = onToggleKeyframe
             )
         }
         item {
@@ -294,7 +360,11 @@ private fun PrimariesSlidersView(
                 value = settings.temperature,
                 valueRange = -100f..100f,
                 formattedValue = "${settings.temperature.toInt()}",
-                onValueChange = { onUpdateSettings(settings.copy(temperature = it)) }
+                onValueChange = { onUpdateSettings(settings.copy(temperature = it)) },
+                property = AnimatableProperty.GRADE_TEMPERATURE,
+                selectedClip = selectedClip,
+                currentTimeMs = currentTimeMs,
+                onToggleKeyframe = onToggleKeyframe
             )
         }
         item {
@@ -303,7 +373,11 @@ private fun PrimariesSlidersView(
                 value = settings.tint,
                 valueRange = -100f..100f,
                 formattedValue = "${settings.tint.toInt()}",
-                onValueChange = { onUpdateSettings(settings.copy(tint = it)) }
+                onValueChange = { onUpdateSettings(settings.copy(tint = it)) },
+                property = AnimatableProperty.GRADE_TINT,
+                selectedClip = selectedClip,
+                currentTimeMs = currentTimeMs,
+                onToggleKeyframe = onToggleKeyframe
             )
         }
         item {
@@ -312,7 +386,11 @@ private fun PrimariesSlidersView(
                 value = settings.shadows,
                 valueRange = -100f..100f,
                 formattedValue = "${settings.shadows.toInt()}",
-                onValueChange = { onUpdateSettings(settings.copy(shadows = it)) }
+                onValueChange = { onUpdateSettings(settings.copy(shadows = it)) },
+                property = AnimatableProperty.GRADE_SHADOWS,
+                selectedClip = selectedClip,
+                currentTimeMs = currentTimeMs,
+                onToggleKeyframe = onToggleKeyframe
             )
         }
         item {
@@ -321,7 +399,11 @@ private fun PrimariesSlidersView(
                 value = settings.saturation,
                 valueRange = 0.0f..2.0f,
                 formattedValue = String.format("%.2f", settings.saturation),
-                onValueChange = { onUpdateSettings(settings.copy(saturation = it)) }
+                onValueChange = { onUpdateSettings(settings.copy(saturation = it)) },
+                property = AnimatableProperty.GRADE_SATURATION,
+                selectedClip = selectedClip,
+                currentTimeMs = currentTimeMs,
+                onToggleKeyframe = onToggleKeyframe
             )
         }
         item {
@@ -330,7 +412,11 @@ private fun PrimariesSlidersView(
                 value = settings.vignette,
                 valueRange = 0f..100f,
                 formattedValue = "${settings.vignette.toInt()}%",
-                onValueChange = { onUpdateSettings(settings.copy(vignette = it)) }
+                onValueChange = { onUpdateSettings(settings.copy(vignette = it)) },
+                property = AnimatableProperty.GRADE_VIGNETTE,
+                selectedClip = selectedClip,
+                currentTimeMs = currentTimeMs,
+                onToggleKeyframe = onToggleKeyframe
             )
         }
     }
@@ -342,24 +428,28 @@ private fun PrimarySliderRow(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     formattedValue: String,
-    onValueChange: (Float) -> Unit
+    onValueChange: (Float) -> Unit,
+    property: AnimatableProperty? = null,
+    selectedClip: ClipItem? = null,
+    currentTimeMs: Long = 0L,
+    onToggleKeyframe: ((AnimatableProperty) -> Unit)? = null
 ) {
     val palette = studioPalette()
     Row(
-        modifier = Modifier.fillMaxWidth().height(36.dp),
+        modifier = Modifier.fillMaxWidth().height(38.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = palette.textSecondary,
-            modifier = Modifier.size(width = 85.dp, height = 18.dp),
+            modifier = Modifier.size(width = 80.dp, height = 18.dp),
             fontSize = 11.sp
         )
 
         Slider(
-            value = value,
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             valueRange = valueRange,
             colors = SliderDefaults.colors(
@@ -374,9 +464,18 @@ private fun PrimarySliderRow(
             text = formattedValue,
             style = MaterialTheme.typography.labelSmall,
             color = palette.accentPrimary,
-            modifier = Modifier.size(width = 54.dp, height = 18.dp),
+            modifier = Modifier.size(width = 50.dp, height = 18.dp),
             fontSize = 11.sp
         )
+
+        if (property != null) {
+            GradingKeyframeDiamondButton(
+                property = property,
+                selectedClip = selectedClip,
+                currentTimeMs = currentTimeMs,
+                onToggleKeyframe = onToggleKeyframe
+            )
+        }
     }
 }
 
@@ -385,7 +484,10 @@ private fun LutPresetsView(
     activePreset: LutPreset,
     intensity: Float,
     onSelectPreset: (LutPreset) -> Unit,
-    onUpdateIntensity: (Float) -> Unit
+    onUpdateIntensity: (Float) -> Unit,
+    selectedClip: ClipItem? = null,
+    currentTimeMs: Long = 0L,
+    onToggleKeyframe: ((AnimatableProperty) -> Unit)? = null
 ) {
     val palette = studioPalette()
     Column(
@@ -397,7 +499,7 @@ private fun LutPresetsView(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = "LUT Intensity",
@@ -406,7 +508,7 @@ private fun LutPresetsView(
                 fontSize = 11.sp
             )
             Slider(
-                value = intensity,
+                value = intensity.coerceIn(0f, 1f),
                 onValueChange = onUpdateIntensity,
                 valueRange = 0.0f..1.0f,
                 colors = SliderDefaults.colors(
@@ -421,6 +523,12 @@ private fun LutPresetsView(
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.accentPrimary,
                 fontSize = 11.sp
+            )
+            GradingKeyframeDiamondButton(
+                property = AnimatableProperty.GRADE_LUT_INTENSITY,
+                selectedClip = selectedClip,
+                currentTimeMs = currentTimeMs,
+                onToggleKeyframe = onToggleKeyframe
             )
         }
 

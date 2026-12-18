@@ -14,6 +14,26 @@ data class GlitchSliceSpec(
     val shiftPx: Float
 )
 
+data class MotionBlurPassSpec(
+    val angleRad: Float,
+    val distancePx: Float
+)
+
+data class Depth3dModulationSpec(
+    val tiltXDeg: Float,
+    val tiltYDeg: Float,
+    val extrusion: Float,
+    val slices: Int,
+    val perspective: Float,
+    val shadowStrength: Float,
+    val rimLight: Float,
+    val primaryColorHex: Long,
+    val sideColorHex: Long,
+    val wireBevel: Boolean,
+    val intensity: Float,
+    val animPhaseRad: Float
+)
+
 data class EffectClipModulation(
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
@@ -24,14 +44,17 @@ data class EffectClipModulation(
     val blurPassRadiusPx: Float = 0f,
     val blurKernelMode: EffectKernel? = null,
     val bloomIntensity: Float = 0f,
+    val bloomRadiusPx: Float = 0f,
     val motionBlurAngleRad: Float = 0f,
     val motionBlurDistancePx: Float = 0f,
+    val motionBlurPasses: List<MotionBlurPassSpec> = emptyList(),
     val radialBlurZoomStrength: Float = 0f,
     val rgbSplitPx: Float = 0f,
     val rgbSplitAngleRad: Float = 0f,
     val rgbSplitPrimaryHex: Long = 0xFF00E5FFL,
     val rgbSplitSecondaryHex: Long = 0xFFFF2E63L,
     val glitchSlices: List<GlitchSliceSpec> = emptyList(),
+    val depth3d: Depth3dModulationSpec? = null,
     val combinedColorMatrix: FloatArray? = null
 ) {
     val hasTransformModulation: Boolean
@@ -73,14 +96,17 @@ object EffectCompositor {
         var blurPassRadiusPx = 0f
         var blurKernelMode: EffectKernel? = null
         var bloomIntensity = 0f
+        var bloomRadiusPx = 0f
         var motionBlurAngleRad = 0f
         var motionBlurDistancePx = 0f
+        val motionBlurPasses = mutableListOf<MotionBlurPassSpec>()
         var radialBlurZoomStrength = 0f
         var rgbSplitPx = 0f
         var rgbSplitAngleRad = 0f
         var rgbSplitPrimaryHex = 0xFF00E5FFL
         var rgbSplitSecondaryHex = 0xFFFF2E63L
         val glitchSlices = mutableListOf<GlitchSliceSpec>()
+        var depth3dSpec: Depth3dModulationSpec? = null
         var colorMatrix: FloatArray? = null
 
         for (effect in active) {
@@ -184,11 +210,9 @@ object EffectCompositor {
                     val strength = (0.28f + intensity * (0.45f + detail * 0.25f)).coerceIn(0f, 1f)
                     bloomIntensity = maxOf(bloomIntensity, strength)
                     val radius = (3f + softness * 11f + detail * 5f) * intensity * ref
-                    if (radius > blurPassRadiusPx) {
-                        blurPassRadiusPx = radius
-                        blurKernelMode = kernel
-                    }
+                    bloomRadiusPx = maxOf(bloomRadiusPx, radius)
                     if (kernel == EffectKernel.ORTON_DIFFUSION) {
+                        blurPassRadiusPx = maxOf(blurPassRadiusPx, radius * 0.55f)
                         val boost = createClarityContrastMatrix(contrastBoost = intensity * 0.24f, satBoost = intensity * 0.18f)
                         colorMatrix = combineColorMatrices(colorMatrix, boost)
                     }
@@ -196,18 +220,24 @@ object EffectCompositor {
 
                 EffectKernel.MOTION_BLUR -> {
                     val angleDeg = effect.paramB * 180f + if (alt) sin(timePhase) * 20f else 0f
-                    motionBlurAngleRad = Math.toRadians(angleDeg.toDouble()).toFloat()
-                    motionBlurDistancePx = (4f + detail * 18f) * intensity * ref
+                    val angRad = Math.toRadians(angleDeg.toDouble()).toFloat()
+                    val distPx = (4f + detail * 18f) * intensity * ref
+                    motionBlurPasses.add(MotionBlurPassSpec(angleRad = angRad, distancePx = distPx))
+                    if (distPx >= motionBlurDistancePx) {
+                        motionBlurAngleRad = angRad
+                        motionBlurDistancePx = distPx
+                    }
                 }
 
                 EffectKernel.RADIAL_BLUR -> {
-                    radialBlurZoomStrength = maxOf(radialBlurZoomStrength, (0.025f + detail * 0.085f) * intensity)
+                    radialBlurZoomStrength = (radialBlurZoomStrength + (0.025f + detail * 0.085f) * intensity).coerceAtMost(0.24f)
                 }
 
                 EffectKernel.CHROMATIC_ABERRATION, EffectKernel.PRISM_SHIFT -> {
                     val dist = (2.5f + detail * 11f) * intensity * ref
-                    if (dist > rgbSplitPx) {
-                        rgbSplitPx = dist
+                    val prevDist = rgbSplitPx
+                    rgbSplitPx = (rgbSplitPx + dist).coerceAtMost(38f * ref)
+                    if (dist >= prevDist) {
                         rgbSplitAngleRad = if (kernel == EffectKernel.PRISM_SHIFT) {
                             timePhase * 0.85f
                         } else {
@@ -325,6 +355,34 @@ object EffectCompositor {
                     colorMatrix = combineColorMatrices(colorMatrix, monoContrast)
                 }
 
+                EffectKernel.DEPTH_3D_EXTRUDE -> {
+                    val orbitYaw = if (effect.depthAutoOrbit) sin(timePhase * 1.15f) * 26f else 0f
+                    val orbitPitch = if (effect.depthAutoOrbit) cos(timePhase * 0.85f) * 14f else 0f
+                    val effTiltX = ((effect.depthTiltX + orbitPitch) * intensity).coerceIn(-68f, 68f)
+                    val effTiltY = ((effect.depthTiltY + orbitYaw) * intensity).coerceIn(-68f, 68f)
+                    val effExtrusion = (effect.depthExtrusion * (0.5f + detail * 0.65f) * intensity).coerceIn(0.05f, 1.8f)
+                    val effRim = (effect.depthRimLight * (0.55f + softness * 0.60f)).coerceIn(0f, 1f)
+                    val secHex = if (effect.supportsSecondaryColor && effect.secondaryColorHex != 0L) {
+                        effect.secondaryColorHex
+                    } else {
+                        0xFF1E1B4BL
+                    }
+                    depth3dSpec = Depth3dModulationSpec(
+                        tiltXDeg = effTiltX,
+                        tiltYDeg = effTiltY,
+                        extrusion = effExtrusion,
+                        slices = effect.depthSlices.coerceIn(4, 28),
+                        perspective = effect.depthPerspective.coerceIn(0.05f, 1f),
+                        shadowStrength = effect.depthShadowStrength.coerceIn(0f, 1f),
+                        rimLight = effRim,
+                        primaryColorHex = effect.colorHex,
+                        sideColorHex = secHex,
+                        wireBevel = alt,
+                        intensity = intensity,
+                        animPhaseRad = timePhase
+                    )
+                }
+
                 else -> {
                     // Pure overlay kernels handled in EffectRenderer / VideoExporter overlay pass
                 }
@@ -345,14 +403,17 @@ object EffectCompositor {
             blurPassRadiusPx = blurPassRadiusPx,
             blurKernelMode = blurKernelMode,
             bloomIntensity = bloomIntensity,
+            bloomRadiusPx = bloomRadiusPx,
             motionBlurAngleRad = motionBlurAngleRad,
             motionBlurDistancePx = motionBlurDistancePx,
+            motionBlurPasses = motionBlurPasses,
             radialBlurZoomStrength = radialBlurZoomStrength,
             rgbSplitPx = rgbSplitPx,
             rgbSplitAngleRad = rgbSplitAngleRad,
             rgbSplitPrimaryHex = rgbSplitPrimaryHex,
             rgbSplitSecondaryHex = rgbSplitSecondaryHex,
             glitchSlices = glitchSlices,
+            depth3d = depth3dSpec,
             combinedColorMatrix = colorMatrix
         )
     }

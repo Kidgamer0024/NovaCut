@@ -73,8 +73,10 @@ internal fun TransformSliderModeContent(
     onToggleScaleLinked: () -> Unit,
     isScalePositionLocked: Boolean,
     onToggleScalePositionLock: () -> Unit,
-    isZDepthLocked: Boolean,
-    onToggleZDepthLock: () -> Unit,
+    isZPositionLocked: Boolean,
+    onToggleZPositionLock: () -> Unit,
+    isRotatePositionLocked: Boolean,
+    onToggleRotatePositionLock: () -> Unit,
     onSetMoveValues: (posX: Float, posY: Float, posZ: Float?) -> Unit,
     onSetRotationValue: (degrees: Float) -> Unit,
     onSetScaleValues: (scaleX: Float, scaleY: Float) -> Unit,
@@ -126,24 +128,28 @@ internal fun TransformSliderModeContent(
                         value = transform.positionZ,
                         range = rangeZ,
                         display = String.format(Locale.US, "%.1f", transform.positionZ),
-                        enabled = !isZDepthLocked,
+                        enabled = true,
                         onValueChange = { nz ->
-                            if (!isZDepthLocked) {
-                                onSetMoveValues(transform.positionX, transform.positionY, nz)
-                            }
+                            onSetMoveValues(transform.positionX, transform.positionY, nz)
                         },
                         testTag = "slider_move_z",
                         modifier = Modifier.weight(1f)
                     )
-                    ZDepthLockChip(
-                        isLocked = isZDepthLocked,
-                        onToggle = onToggleZDepthLock,
+                    ZPositionLockChip(
+                        isLocked = isZPositionLocked,
+                        onToggle = onToggleZPositionLock,
                         testTag = "slider_z_lock_toggle"
                     )
                 }
             }
 
             TransformPadMode.ROTATE -> {
+                RotatePositionLockChip(
+                    isLocked = isRotatePositionLocked,
+                    onToggle = onToggleRotatePositionLock,
+                    testTag = "rotate_position_lock_toggle",
+                    modifier = Modifier.fillMaxWidth()
+                )
                 val rangeRot = min(-360f, transform.rotation - 180f)..max(360f, transform.rotation + 180f)
                 TransformAxisSliderRow(
                     label = "Angle",
@@ -250,8 +256,10 @@ internal fun TransformMovementModeContent(
     onToggleScaleLinked: () -> Unit,
     isScalePositionLocked: Boolean,
     onToggleScalePositionLock: () -> Unit,
-    isZDepthLocked: Boolean,
-    onToggleZDepthLock: () -> Unit,
+    isZPositionLocked: Boolean,
+    onToggleZPositionLock: () -> Unit,
+    isRotatePositionLocked: Boolean,
+    onToggleRotatePositionLock: () -> Unit,
     onApplyMoveDelta: (dx: Float, dy: Float, dz: Float?) -> Unit,
     onResetMoveXY: () -> Unit,
     onApplyRotationDelta: (deltaDeg: Float) -> Unit,
@@ -391,14 +399,14 @@ internal fun TransformMovementModeContent(
                         )
                     }
 
-                    // Z-Depth Nudge Column with Lock Switch
+                    // Z-Depth Nudge Column with XY Position Lock Switch
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        ZDepthLockChip(
-                            isLocked = isZDepthLocked,
-                            onToggle = onToggleZDepthLock,
+                        ZPositionLockChip(
+                            isLocked = isZPositionLocked,
+                            onToggle = onToggleZPositionLock,
                             testTag = "movement_z_lock_toggle"
                         )
                         Row(
@@ -407,28 +415,28 @@ internal fun TransformMovementModeContent(
                         ) {
                             MovementTextChip(
                                 text = "Z -",
-                                enabled = !isZDepthLocked,
+                                enabled = true,
                                 onClick = {
-                                    if (!isZDepthLocked) onApplyMoveDelta(0f, 0f, -moveStep)
+                                    onApplyMoveDelta(0f, 0f, -moveStep)
                                 },
                                 testTag = "move_nudge_z_minus"
                             )
                             MovementTextChip(
                                 text = "Z +",
-                                enabled = !isZDepthLocked,
+                                enabled = true,
                                 onClick = {
-                                    if (!isZDepthLocked) onApplyMoveDelta(0f, 0f, moveStep)
+                                    onApplyMoveDelta(0f, 0f, moveStep)
                                 },
                                 testTag = "move_nudge_z_plus"
                             )
                         }
                         Text(
-                            text = if (isZDepthLocked) {
-                                "Z locked (${String.format(Locale.US, "%.0f", transform.positionZ)})"
+                            text = if (isZPositionLocked) {
+                                "Z: ${String.format(Locale.US, "%.1f", transform.positionZ)} (XY locked)"
                             } else {
                                 "Z: ${String.format(Locale.US, "%.1f", transform.positionZ)}"
                             },
-                            color = if (isZDepthLocked) palette.textMuted else palette.accentPrimary,
+                            color = palette.accentPrimary,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace
                         )
@@ -437,6 +445,12 @@ internal fun TransformMovementModeContent(
             }
 
             TransformPadMode.ROTATE -> {
+                RotatePositionLockChip(
+                    isLocked = isRotatePositionLocked,
+                    onToggle = onToggleRotatePositionLock,
+                    testTag = "rotate_position_lock_toggle",
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -669,7 +683,7 @@ internal fun ScaleLockControlBar(
 }
 
 @Composable
-internal fun ZDepthLockChip(
+internal fun ZPositionLockChip(
     isLocked: Boolean,
     onToggle: () -> Unit,
     testTag: String
@@ -692,12 +706,52 @@ internal fun ZDepthLockChip(
         ) {
             Icon(
                 imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                contentDescription = if (isLocked) "Unlock Z layer depth" else "Lock Z layer depth",
+                contentDescription = if (isLocked) "Unlock XY position during Z depth" else "Lock XY position during Z depth",
                 tint = if (isLocked) palette.accentPrimary else palette.textSecondary,
                 modifier = Modifier.size(14.dp)
             )
             Text(
-                text = if (isLocked) "Z Locked" else "Z Free",
+                text = if (isLocked) "XY Locked" else "Lock XY",
+                color = if (isLocked) palette.accentPrimary else palette.textSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+internal fun RotatePositionLockChip(
+    isLocked: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = studioPalette()
+    Surface(
+        color = if (isLocked) palette.accentContainer else palette.surfaceVariant,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, if (isLocked) palette.accentPrimary else palette.border),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Switch) { onToggle() }
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                contentDescription = if (isLocked) "Position Locked During Rotation" else "Lock Position During Rotation",
+                tint = if (isLocked) palette.accentPrimary else palette.textSecondary,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = if (isLocked) "Pos Locked When Rotating" else "Lock Movement When Rotating",
                 color = if (isLocked) palette.accentPrimary else palette.textSecondary,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold

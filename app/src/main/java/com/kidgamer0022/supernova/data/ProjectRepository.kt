@@ -872,6 +872,21 @@ class ProjectRepository(
                 }
             }
 
+            val updatedGrading = clip.colorGrading.let { cg ->
+                when (property) {
+                    AnimatableProperty.GRADE_OPACITY -> cg.copy(opacity = clamped)
+                    AnimatableProperty.GRADE_EXPOSURE -> cg.copy(exposure = clamped)
+                    AnimatableProperty.GRADE_CONTRAST -> cg.copy(contrast = clamped)
+                    AnimatableProperty.GRADE_SATURATION -> cg.copy(saturation = clamped)
+                    AnimatableProperty.GRADE_TEMPERATURE -> cg.copy(temperature = clamped)
+                    AnimatableProperty.GRADE_TINT -> cg.copy(tint = clamped)
+                    AnimatableProperty.GRADE_SHADOWS -> cg.copy(shadows = clamped)
+                    AnimatableProperty.GRADE_VIGNETTE -> cg.copy(vignette = clamped)
+                    AnimatableProperty.GRADE_LUT_INTENSITY -> cg.copy(lutIntensity = clamped)
+                    else -> cg
+                }
+            }
+
             val updatedMap = clip.keyframeTracks.toMutableMap()
             if (hasTrackKeyframes || forceCreateKeyframe) {
                 val activeTrack = track ?: KeyframeTrack(property = property)
@@ -895,6 +910,7 @@ class ProjectRepository(
             clip.copy(
                 baseTransform = if (hasTrackKeyframes) clip.baseTransform else updatedTransform,
                 model3dConfig = if (hasTrackKeyframes) clip.model3dConfig else updatedModel3d,
+                colorGrading = if (hasTrackKeyframes) clip.colorGrading else updatedGrading,
                 keyframeTracks = updatedMap
             )
         }
@@ -2469,6 +2485,67 @@ class ProjectRepository(
                 cur.copy(masterColorGrading = settings),
                 "Master Filter: $presetLabel",
                 coalesceIntervalMs = 150L
+            )
+        }
+    }
+
+    fun setColorGradingSettings(
+        clipId: String?,
+        grading: ColorGradingSettings,
+        playheadTimeMs: Long
+    ) {
+        if (clipId == null) {
+            val cur = _currentProject.value
+            updateCurrentProject(
+                cur.copy(masterColorGrading = grading),
+                "Master Color Grade",
+                coalesceIntervalMs = 250L
+            )
+            return
+        }
+        updateClip(clipId, "Color Grade Clip", coalesceIntervalMs = 250L, deferPersistence = true) { clip ->
+            val relTime = (playheadTimeMs - clip.startTimeMs).coerceIn(0L, clip.durationMs)
+            val updatedMap = clip.keyframeTracks.toMutableMap()
+
+            fun syncGradeField(
+                prop: AnimatableProperty,
+                newValue: Float,
+                baseValue: Float
+            ): Float {
+                val track = updatedMap[prop]
+                if (track == null || track.keyframes.isEmpty()) {
+                    return prop.sanitizeValue(newValue)
+                }
+                val clamped = prop.sanitizeValue(newValue)
+                val existing = track.getKeyframeAt(relTime, toleranceMs = 160L)
+                val next = if (existing != null) {
+                    track.keyframes.map { if (it.id == existing.id) it.copy(value = clamped) else it }
+                } else {
+                    (track.keyframes + Keyframe(
+                        timeMs = relTime,
+                        value = clamped,
+                        easing = EasingType.CubicBezier(0.42f, 0.0f, 0.58f, 1.0f)
+                    )).sortedBy { it.timeMs }
+                }
+                updatedMap[prop] = track.copy(keyframes = next)
+                return baseValue
+            }
+
+            val prev = clip.colorGrading
+            val nextGrading = grading.copy(
+                opacity = syncGradeField(AnimatableProperty.GRADE_OPACITY, grading.opacity, prev.opacity),
+                exposure = syncGradeField(AnimatableProperty.GRADE_EXPOSURE, grading.exposure, prev.exposure),
+                contrast = syncGradeField(AnimatableProperty.GRADE_CONTRAST, grading.contrast, prev.contrast),
+                saturation = syncGradeField(AnimatableProperty.GRADE_SATURATION, grading.saturation, prev.saturation),
+                temperature = syncGradeField(AnimatableProperty.GRADE_TEMPERATURE, grading.temperature, prev.temperature),
+                tint = syncGradeField(AnimatableProperty.GRADE_TINT, grading.tint, prev.tint),
+                shadows = syncGradeField(AnimatableProperty.GRADE_SHADOWS, grading.shadows, prev.shadows),
+                vignette = syncGradeField(AnimatableProperty.GRADE_VIGNETTE, grading.vignette, prev.vignette),
+                lutIntensity = syncGradeField(AnimatableProperty.GRADE_LUT_INTENSITY, grading.lutIntensity, prev.lutIntensity)
+            )
+            clip.copy(
+                colorGrading = nextGrading,
+                keyframeTracks = updatedMap
             )
         }
     }

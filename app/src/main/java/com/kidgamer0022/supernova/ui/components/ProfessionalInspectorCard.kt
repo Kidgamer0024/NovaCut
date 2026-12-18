@@ -59,6 +59,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -86,6 +87,7 @@ import com.kidgamer0022.supernova.model.ClipBlendMode
 import com.kidgamer0022.supernova.model.ClipItem
 import com.kidgamer0022.supernova.model.ClipType
 import com.kidgamer0022.supernova.model.ColorGradingSettings
+import com.kidgamer0022.supernova.model.EffectKernel
 import com.kidgamer0022.supernova.model.LightConfig
 import com.kidgamer0022.supernova.model.Project
 import com.kidgamer0022.supernova.model.ShapeConfig
@@ -134,7 +136,8 @@ internal fun ProfessionalInspectorCard(
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
     val isScalePositionLocked by viewModel.isScalePositionLocked.collectAsState()
-    val isZDepthLocked by viewModel.isZDepthLocked.collectAsState()
+    val isZPositionLocked by viewModel.isZPositionLocked.collectAsState()
+    val isRotatePositionLocked by viewModel.isRotatePositionLocked.collectAsState()
     val strokeWidth = uiConfig.uiStyle.borderWidthDp.dp
     val elevationDp = uiConfig.uiStyle.elevationDp.dp
     var showFullTransformPad by remember { mutableStateOf(false) }
@@ -362,19 +365,21 @@ internal fun ProfessionalInspectorCard(
                                 MoveTransformPanel(
                                     selectedClip = targetClip,
                                     currentTimeMs = currentTimeMs,
-                                    onSetMoveValues = { x, y, z -> viewModel.setMovePosition(x, y, z, respectZLock = true) },
+                                    onSetMoveValues = { x, y, z -> viewModel.setMovePosition(x, y, z, respectZPositionLock = true) },
                                     onSetRotationValue = { deg -> viewModel.setRotationValue(deg) },
                                     onSetScaleValues = { sx, sy -> viewModel.setScaleValues(sx, sy) },
                                     onSetSkewValues = { sx, sy -> viewModel.setSkewValues(sx, sy) },
                                     onToggleKeyframe = { mode -> viewModel.toggleTransformPadKeyframe(mode) },
-                                    onResetMode = { mode -> viewModel.resetTransformPadMode(mode, respectZLock = true) },
+                                    onResetMode = { mode -> viewModel.resetTransformPadMode(mode) },
                                     onOpenTimeline = { showFullTransformPad = false },
                                     modifier = Modifier.fillMaxWidth().weight(1f),
                                     isScalePositionLocked = isScalePositionLocked,
                                     onToggleScalePositionLock = { viewModel.toggleScalePositionLock() },
-                                    isZDepthLocked = isZDepthLocked,
-                                    onToggleZDepthLock = { viewModel.toggleZDepthLock() },
-                                    onAdjustMoveDelta = { dx, dy, dz -> viewModel.adjustMoveDelta(dx, dy, dz, respectZLock = true) },
+                                    isZPositionLocked = isZPositionLocked,
+                                    onToggleZPositionLock = { viewModel.toggleZPositionLock() },
+                                    isRotatePositionLocked = isRotatePositionLocked,
+                                    onToggleRotatePositionLock = { viewModel.toggleRotatePositionLock() },
+                                    onAdjustMoveDelta = { dx, dy, dz -> viewModel.adjustMoveDelta(dx, dy, dz, respectZPositionLock = true) },
                                     onAdjustRotationDelta = { deltaDeg -> viewModel.adjustRotationDelta(deltaDeg) },
                                     onAdjustScaleFactor = { fx, fy, linked -> viewModel.adjustScaleFactor(fx, fy, linked) },
                                     onAdjustSkewDelta = { dSkewX, dSkewY -> viewModel.adjustSkewDelta(dSkewX, dSkewY) }
@@ -384,9 +389,9 @@ internal fun ProfessionalInspectorCard(
                             ProQuickTransformTab(
                                 targetClip = targetClip,
                                 currentTimeMs = currentTimeMs,
-                                onSetPosition = { x, y -> viewModel.setMovePosition(x, y, respectZLock = true) },
-                                onAdjustPositionDelta = { dx, dy -> viewModel.adjustMoveDelta(dx, dy, respectZLock = true) },
-                                onResetPosition = { viewModel.setMovePosition(0f, 0f, if (isZDepthLocked) null else 0f, respectZLock = true) },
+                                onSetPosition = { x, y -> viewModel.setMovePosition(x, y, respectZPositionLock = true) },
+                                onAdjustPositionDelta = { dx, dy -> viewModel.adjustMoveDelta(dx, dy, respectZPositionLock = true) },
+                                onResetPosition = { viewModel.setMovePosition(0f, 0f, 0f, respectZPositionLock = false) },
                                 onSetScale = { scale -> viewModel.setScaleValues(scale, scale) },
                                 onSetRotation = { deg -> viewModel.setRotationValue(deg) },
                                 onSetOpacity = { op -> viewModel.setClipOpacity(op) },
@@ -452,6 +457,9 @@ internal fun ProfessionalInspectorCard(
                                     settings = activeGrading,
                                     onUpdateSettings = { viewModel.updateColorGrading(it) },
                                     onOpenAiColorist = { viewModel.setShowAiColorizeDialog(true) },
+                                    selectedClip = targetClip,
+                                    currentTimeMs = currentTimeMs,
+                                    onToggleKeyframe = { viewModel.toggleKeyframeForProperty(it) },
                                     modifier = Modifier.fillMaxWidth().weight(1f)
                                 )
                             }
@@ -459,6 +467,9 @@ internal fun ProfessionalInspectorCard(
                             ProQuickAdjustTab(
                                 settings = activeGrading,
                                 targetLabel = targetClip?.title ?: "Master Timeline",
+                                selectedClip = targetClip,
+                                currentTimeMs = currentTimeMs,
+                                onToggleKeyframe = { viewModel.toggleKeyframeForProperty(it) },
                                 onUpdateSettings = { viewModel.updateColorGrading(it) },
                                 onOpenFilters = { viewModel.setShowFiltersDialog(true) },
                                 onOpenAiColorist = { viewModel.setShowAiColorizeDialog(true) },
@@ -1025,7 +1036,11 @@ private fun ProSliderWithBadge(
     badgeText: String,
     onValueChange: (Float) -> Unit,
     onBadgeClick: () -> Unit,
-    tag: String
+    tag: String,
+    keyframeProperty: AnimatableProperty? = null,
+    selectedClip: ClipItem? = null,
+    currentTimeMs: Long = 0L,
+    onToggleKeyframe: ((AnimatableProperty) -> Unit)? = null
 ) {
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
@@ -1041,10 +1056,10 @@ private fun ProSliderWithBadge(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Slider(
-                value = value,
+                value = value.coerceIn(valueRange.start, valueRange.endInclusive),
                 onValueChange = onValueChange,
                 valueRange = valueRange,
                 colors = SliderDefaults.colors(
@@ -1081,6 +1096,14 @@ private fun ProSliderWithBadge(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+            if (keyframeProperty != null) {
+                GradingKeyframeDiamondButton(
+                    property = keyframeProperty,
+                    selectedClip = selectedClip,
+                    currentTimeMs = currentTimeMs,
+                    onToggleKeyframe = onToggleKeyframe
+                )
             }
         }
     }
@@ -1243,7 +1266,15 @@ private fun ProEffectsTab(
                                                         colorHex = preset.defaultColorHex,
                                                         paramC = preset.defaultParamC,
                                                         secondaryColorHex = preset.defaultSecondaryColorHex,
-                                                        variantEnabled = preset.defaultVariantEnabled
+                                                        variantEnabled = preset.defaultVariantEnabled,
+                                                        depthTiltX = preset.defaultDepthTiltX,
+                                                        depthTiltY = preset.defaultDepthTiltY,
+                                                        depthExtrusion = preset.defaultDepthExtrusion,
+                                                        depthSlices = preset.defaultDepthSlices,
+                                                        depthPerspective = preset.defaultDepthPerspective,
+                                                        depthRimLight = preset.defaultDepthRimLight,
+                                                        depthShadowStrength = preset.defaultDepthShadowStrength,
+                                                        depthAutoOrbit = preset.defaultDepthAutoOrbit
                                                     )
                                                 )
                                             },
@@ -1387,6 +1418,102 @@ private fun ProEffectsTab(
                                             .height(22.dp)
                                             .testTag("pro_fx_variant_${fx.id}")
                                     )
+                                }
+
+                                if (fx.effectiveKernel == EffectKernel.DEPTH_3D_EXTRUDE) {
+                                    HorizontalDivider(color = palette.divider)
+                                    Text(
+                                        text = "3D Depth Controls",
+                                        color = palette.accentPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    ProSliderWithBadge(
+                                        label = "Pitch (X Tilt)",
+                                        value = fx.depthTiltX,
+                                        valueRange = -65f..65f,
+                                        badgeText = "${fx.depthTiltX.roundToInt()}°",
+                                        onValueChange = { onUpdateEffect(fx.copy(depthTiltX = it)) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(depthTiltX = preset?.defaultDepthTiltX ?: 14f)) },
+                                        tag = "pro_fx_3d_pitch_${fx.id}"
+                                    )
+                                    ProSliderWithBadge(
+                                        label = "Yaw (Y Tilt)",
+                                        value = fx.depthTiltY,
+                                        valueRange = -65f..65f,
+                                        badgeText = "${fx.depthTiltY.roundToInt()}°",
+                                        onValueChange = { onUpdateEffect(fx.copy(depthTiltY = it)) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(depthTiltY = preset?.defaultDepthTiltY ?: -20f)) },
+                                        tag = "pro_fx_3d_yaw_${fx.id}"
+                                    )
+                                    ProSliderWithBadge(
+                                        label = "Extrude Depth",
+                                        value = fx.depthExtrusion,
+                                        valueRange = 0.05f..1.50f,
+                                        badgeText = String.format(Locale.US, "%.2fx", fx.depthExtrusion),
+                                        onValueChange = { onUpdateEffect(fx.copy(depthExtrusion = it)) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(depthExtrusion = preset?.defaultDepthExtrusion ?: 0.65f)) },
+                                        tag = "pro_fx_3d_extrude_${fx.id}"
+                                    )
+                                    ProSliderWithBadge(
+                                        label = "Depth Slices",
+                                        value = fx.depthSlices.toFloat(),
+                                        valueRange = 4f..28f,
+                                        badgeText = "${fx.depthSlices}",
+                                        onValueChange = { onUpdateEffect(fx.copy(depthSlices = it.roundToInt().coerceIn(4, 28))) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(depthSlices = preset?.defaultDepthSlices ?: 14)) },
+                                        tag = "pro_fx_3d_slices_${fx.id}"
+                                    )
+                                    ProSliderWithBadge(
+                                        label = "Perspective FOV",
+                                        value = fx.depthPerspective,
+                                        valueRange = 0.05f..1.0f,
+                                        badgeText = "${(fx.depthPerspective * 100f).roundToInt()}%",
+                                        onValueChange = { onUpdateEffect(fx.copy(depthPerspective = it)) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(depthPerspective = preset?.defaultDepthPerspective ?: 0.55f)) },
+                                        tag = "pro_fx_3d_fov_${fx.id}"
+                                    )
+                                    ProSliderWithBadge(
+                                        label = "Rim Light Glow",
+                                        value = fx.depthRimLight,
+                                        valueRange = 0f..1f,
+                                        badgeText = "${(fx.depthRimLight * 100f).roundToInt()}%",
+                                        onValueChange = { onUpdateEffect(fx.copy(depthRimLight = it)) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(depthRimLight = preset?.defaultDepthRimLight ?: 0.6f)) },
+                                        tag = "pro_fx_3d_rim_${fx.id}"
+                                    )
+                                    ProSliderWithBadge(
+                                        label = "Cast Shadow",
+                                        value = fx.depthShadowStrength,
+                                        valueRange = 0f..1f,
+                                        badgeText = "${(fx.depthShadowStrength * 100f).roundToInt()}%",
+                                        onValueChange = { onUpdateEffect(fx.copy(depthShadowStrength = it)) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(depthShadowStrength = preset?.defaultDepthShadowStrength ?: 0.55f)) },
+                                        tag = "pro_fx_3d_shadow_${fx.id}"
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Auto-Orbit 3D",
+                                            color = palette.textSecondary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Switch(
+                                            checked = fx.depthAutoOrbit,
+                                            onCheckedChange = { onUpdateEffect(fx.copy(depthAutoOrbit = it)) },
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = fxAccent,
+                                                checkedTrackColor = fxAccent.copy(alpha = 0.30f)
+                                            ),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("pro_fx_3d_orbit_${fx.id}")
+                                        )
+                                    }
                                 }
 
                                 // Primary Tint Swatches
@@ -1617,6 +1744,9 @@ private fun ProEffectsTab(
 private fun ProQuickAdjustTab(
     settings: ColorGradingSettings,
     targetLabel: String,
+    selectedClip: ClipItem? = null,
+    currentTimeMs: Long = 0L,
+    onToggleKeyframe: ((AnimatableProperty) -> Unit)? = null,
     onUpdateSettings: (ColorGradingSettings) -> Unit,
     onOpenFilters: () -> Unit,
     onOpenAiColorist: () -> Unit,
@@ -1625,6 +1755,9 @@ private fun ProQuickAdjustTab(
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
     val strokeWidth = uiConfig.uiStyle.borderWidthDp.dp
+    val liveSettings = remember(settings, selectedClip, currentTimeMs) {
+        selectedClip?.let { KeyframeEvaluator.evaluateColorGrading(it, settings, currentTimeMs) } ?: settings
+    }
 
     Column(
         modifier = Modifier
@@ -1650,7 +1783,7 @@ private fun ProQuickAdjustTab(
             IconButton(
                 onClick = { onUpdateSettings(ColorGradingSettings()) },
                 modifier = Modifier
-                    .size(28.dp)
+                    .minimumInteractiveComponentSize()
                     .testTag("pro_adjust_reset_button")
             ) {
                 Icon(
@@ -1710,57 +1843,81 @@ private fun ProQuickAdjustTab(
 
         ProSliderWithBadge(
             label = "Opacity",
-            value = settings.opacity.coerceIn(0f, 1f),
+            value = liveSettings.opacity.coerceIn(0f, 1f),
             valueRange = 0f..1f,
-            badgeText = "${(settings.opacity.coerceIn(0f, 1f) * 100f).roundToInt()}%",
-            onValueChange = { onUpdateSettings(settings.copy(opacity = it.coerceIn(0f, 1f))) },
-            onBadgeClick = { onUpdateSettings(settings.copy(opacity = 1.0f)) },
-            tag = "pro_adjust_opacity"
+            badgeText = "${(liveSettings.opacity.coerceIn(0f, 1f) * 100f).roundToInt()}%",
+            onValueChange = { onUpdateSettings(liveSettings.copy(opacity = it.coerceIn(0f, 1f))) },
+            onBadgeClick = { onUpdateSettings(liveSettings.copy(opacity = 1.0f)) },
+            tag = "pro_adjust_opacity",
+            keyframeProperty = AnimatableProperty.GRADE_OPACITY,
+            selectedClip = selectedClip,
+            currentTimeMs = currentTimeMs,
+            onToggleKeyframe = onToggleKeyframe
         )
         ProSliderWithBadge(
             label = "Exposure",
-            value = settings.exposure.coerceIn(-2f, 2f),
+            value = liveSettings.exposure.coerceIn(-2f, 2f),
             valueRange = -2f..2f,
-            badgeText = String.format(Locale.US, "%+.1f", settings.exposure),
-            onValueChange = { onUpdateSettings(settings.copy(exposure = it)) },
-            onBadgeClick = { onUpdateSettings(settings.copy(exposure = 0f)) },
-            tag = "pro_adjust_exposure"
+            badgeText = String.format(Locale.US, "%+.1f", liveSettings.exposure),
+            onValueChange = { onUpdateSettings(liveSettings.copy(exposure = it)) },
+            onBadgeClick = { onUpdateSettings(liveSettings.copy(exposure = 0f)) },
+            tag = "pro_adjust_exposure",
+            keyframeProperty = AnimatableProperty.GRADE_EXPOSURE,
+            selectedClip = selectedClip,
+            currentTimeMs = currentTimeMs,
+            onToggleKeyframe = onToggleKeyframe
         )
         ProSliderWithBadge(
             label = "Contrast",
-            value = settings.contrast.coerceIn(0.5f, 2.0f),
+            value = liveSettings.contrast.coerceIn(0.5f, 2.0f),
             valueRange = 0.5f..2.0f,
-            badgeText = "${(settings.contrast * 100f).roundToInt()}%",
-            onValueChange = { onUpdateSettings(settings.copy(contrast = it)) },
-            onBadgeClick = { onUpdateSettings(settings.copy(contrast = 1.0f)) },
-            tag = "pro_adjust_contrast"
+            badgeText = "${(liveSettings.contrast * 100f).roundToInt()}%",
+            onValueChange = { onUpdateSettings(liveSettings.copy(contrast = it)) },
+            onBadgeClick = { onUpdateSettings(liveSettings.copy(contrast = 1.0f)) },
+            tag = "pro_adjust_contrast",
+            keyframeProperty = AnimatableProperty.GRADE_CONTRAST,
+            selectedClip = selectedClip,
+            currentTimeMs = currentTimeMs,
+            onToggleKeyframe = onToggleKeyframe
         )
         ProSliderWithBadge(
             label = "Saturation",
-            value = settings.saturation.coerceIn(0f, 2.0f),
+            value = liveSettings.saturation.coerceIn(0f, 2.0f),
             valueRange = 0f..2.0f,
-            badgeText = "${(settings.saturation * 100f).roundToInt()}%",
-            onValueChange = { onUpdateSettings(settings.copy(saturation = it)) },
-            onBadgeClick = { onUpdateSettings(settings.copy(saturation = 1.0f)) },
-            tag = "pro_adjust_saturation"
+            badgeText = "${(liveSettings.saturation * 100f).roundToInt()}%",
+            onValueChange = { onUpdateSettings(liveSettings.copy(saturation = it)) },
+            onBadgeClick = { onUpdateSettings(liveSettings.copy(saturation = 1.0f)) },
+            tag = "pro_adjust_saturation",
+            keyframeProperty = AnimatableProperty.GRADE_SATURATION,
+            selectedClip = selectedClip,
+            currentTimeMs = currentTimeMs,
+            onToggleKeyframe = onToggleKeyframe
         )
         ProSliderWithBadge(
             label = "Temperature",
-            value = settings.temperature.coerceIn(-100f, 100f),
+            value = liveSettings.temperature.coerceIn(-100f, 100f),
             valueRange = -100f..100f,
-            badgeText = "${settings.temperature.roundToInt()}",
-            onValueChange = { onUpdateSettings(settings.copy(temperature = it)) },
-            onBadgeClick = { onUpdateSettings(settings.copy(temperature = 0f)) },
-            tag = "pro_adjust_temp"
+            badgeText = "${liveSettings.temperature.roundToInt()}",
+            onValueChange = { onUpdateSettings(liveSettings.copy(temperature = it)) },
+            onBadgeClick = { onUpdateSettings(liveSettings.copy(temperature = 0f)) },
+            tag = "pro_adjust_temp",
+            keyframeProperty = AnimatableProperty.GRADE_TEMPERATURE,
+            selectedClip = selectedClip,
+            currentTimeMs = currentTimeMs,
+            onToggleKeyframe = onToggleKeyframe
         )
         ProSliderWithBadge(
             label = "Shadows",
-            value = settings.shadows.coerceIn(-100f, 100f),
+            value = liveSettings.shadows.coerceIn(-100f, 100f),
             valueRange = -100f..100f,
-            badgeText = "${settings.shadows.roundToInt()}",
-            onValueChange = { onUpdateSettings(settings.copy(shadows = it)) },
-            onBadgeClick = { onUpdateSettings(settings.copy(shadows = 0f)) },
-            tag = "pro_adjust_shadows"
+            badgeText = "${liveSettings.shadows.roundToInt()}",
+            onValueChange = { onUpdateSettings(liveSettings.copy(shadows = it)) },
+            onBadgeClick = { onUpdateSettings(liveSettings.copy(shadows = 0f)) },
+            tag = "pro_adjust_shadows",
+            keyframeProperty = AnimatableProperty.GRADE_SHADOWS,
+            selectedClip = selectedClip,
+            currentTimeMs = currentTimeMs,
+            onToggleKeyframe = onToggleKeyframe
         )
 
         Surface(

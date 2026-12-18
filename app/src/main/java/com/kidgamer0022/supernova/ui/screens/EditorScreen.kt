@@ -92,7 +92,6 @@ import com.kidgamer0022.supernova.ui.components.AddLayerDialog
 import com.kidgamer0022.supernova.ui.components.AddLayerTab
 import com.kidgamer0022.supernova.ui.components.AddSidePanelTool
 import com.kidgamer0022.supernova.ui.components.AiColorizeDialog
-import com.kidgamer0022.supernova.ui.components.BeatMarkersDialog
 import com.kidgamer0022.supernova.ui.components.CameraTrackerPanel
 import com.kidgamer0022.supernova.ui.components.ClipAnimationsDialog
 import com.kidgamer0022.supernova.ui.components.ClipSpeedPanel
@@ -154,7 +153,8 @@ fun EditorScreen(
     val initialAddLayerTab by viewModel.initialAddLayerTab.collectAsState()
     val initialAddSideTool by viewModel.initialAddSideTool.collectAsState()
     val isScalePositionLocked by viewModel.isScalePositionLocked.collectAsState()
-    val isZDepthLocked by viewModel.isZDepthLocked.collectAsState()
+    val isZPositionLocked by viewModel.isZPositionLocked.collectAsState()
+    val isRotatePositionLocked by viewModel.isRotatePositionLocked.collectAsState()
     val lightStudioEditingClipId by viewModel.lightStudioEditingClipId.collectAsState()
     val giphyStickers by viewModel.giphyStickers.collectAsState()
     val isGiphyStickersLoading by viewModel.isGiphyStickersLoading.collectAsState()
@@ -181,7 +181,6 @@ fun EditorScreen(
     val showUpscaleDialog by viewModel.showUpscaleDialog.collectAsState()
     val showVolumeDialog by viewModel.showVolumeDialog.collectAsState()
     val showAnimationsDialog by viewModel.showAnimationsDialog.collectAsState()
-    val showBeatsDialog by viewModel.showBeatsDialog.collectAsState()
     val showFiltersDialog by viewModel.showFiltersDialog.collectAsState()
     val showMusicLibrarySheet by viewModel.showMusicLibrarySheet.collectAsState()
     val musicTracks by viewModel.musicTracks.collectAsState()
@@ -342,7 +341,6 @@ fun EditorScreen(
                                 EditorDockOption.CLIP_EFFECTS -> viewModel.openEffectLibraryCategory("All")
                                 EditorDockOption.CLIP_DELETE -> viewModel.deleteSelectedClip()
                                 EditorDockOption.CLIP_SPEED -> viewModel.setToolTab(EditorToolTab.SPEED)
-                                EditorDockOption.CLIP_BEATS -> viewModel.setShowBeatsDialog(true)
                                 EditorDockOption.CLIP_CROP -> viewModel.setShowLayoutDialog(true)
                                 EditorDockOption.CLIP_DUPLICATE -> viewModel.duplicateSelectedClip()
                                 EditorDockOption.CLIP_REPLACE -> viewModel.openReplaceClipPicker()
@@ -902,19 +900,21 @@ fun EditorScreen(
                             MoveTransformPanel(
                                 selectedClip = selectedClip ?: resolvedTargetClip,
                                 currentTimeMs = transformTimeMs,
-                                onSetMoveValues = { x, y, z -> viewModel.setMovePosition(x, y, z, respectZLock = true) },
+                                onSetMoveValues = { x, y, z -> viewModel.setMovePosition(x, y, z, respectZPositionLock = true) },
                                 onSetRotationValue = { deg -> viewModel.setRotationValue(deg) },
                                 onSetScaleValues = { sx, sy -> viewModel.setScaleValues(sx, sy) },
                                 onSetSkewValues = { sx, sy -> viewModel.setSkewValues(sx, sy) },
                                 onToggleKeyframe = { mode -> viewModel.toggleTransformPadKeyframe(mode) },
-                                onResetMode = { mode -> viewModel.resetTransformPadMode(mode, respectZLock = true) },
+                                onResetMode = { mode -> viewModel.resetTransformPadMode(mode) },
                                 onOpenTimeline = { viewModel.setToolTab(EditorToolTab.TIMELINE) },
                                 modifier = Modifier.fillMaxSize(),
                                 isScalePositionLocked = isScalePositionLocked,
                                 onToggleScalePositionLock = { viewModel.toggleScalePositionLock() },
-                                isZDepthLocked = isZDepthLocked,
-                                onToggleZDepthLock = { viewModel.toggleZDepthLock() },
-                                onAdjustMoveDelta = { dx, dy, dz -> viewModel.adjustMoveDelta(dx, dy, dz, respectZLock = true) },
+                                isZPositionLocked = isZPositionLocked,
+                                onToggleZPositionLock = { viewModel.toggleZPositionLock() },
+                                isRotatePositionLocked = isRotatePositionLocked,
+                                onToggleRotatePositionLock = { viewModel.toggleRotatePositionLock() },
+                                onAdjustMoveDelta = { dx, dy, dz -> viewModel.adjustMoveDelta(dx, dy, dz, respectZPositionLock = true) },
                                 onAdjustRotationDelta = { deltaDeg -> viewModel.adjustRotationDelta(deltaDeg) },
                                 onAdjustScaleFactor = { fx, fy, linked -> viewModel.adjustScaleFactor(fx, fy, linked) },
                                 onAdjustSkewDelta = { dSkewX, dSkewY -> viewModel.adjustSkewDelta(dSkewX, dSkewY) }
@@ -1010,11 +1010,15 @@ fun EditorScreen(
                             )
                         }
                         EditorToolTab.COLOR_GRADING -> {
+                            val gradeTimeMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
                             val activeGrading = selectedClip?.colorGrading ?: project.masterColorGrading
                             ColorGradingMainPanel(
                                 settings = activeGrading,
                                 onUpdateSettings = { viewModel.updateColorGrading(it) },
                                 onOpenAiColorist = { viewModel.setShowAiColorizeDialog(true) },
+                                selectedClip = selectedClip,
+                                currentTimeMs = gradeTimeMs,
+                                onToggleKeyframe = { viewModel.toggleKeyframeForProperty(it) },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -1530,25 +1534,6 @@ fun EditorScreen(
                 },
                 onDismiss = { viewModel.closeLightStudio() }
             )
-        }
-
-        if (showBeatsDialog) {
-            val beatsTarget = selectedClip ?: resolvedTargetClip
-            if (beatsTarget != null) {
-                val beatsTimeMs by viewModel.playbackEngine.currentTimeMs.collectAsState()
-                BeatMarkersDialog(
-                    clip = beatsTarget,
-                    currentTimeMs = beatsTimeMs,
-                    onAddBeatAtPlayhead = { withPulse -> viewModel.addBeatAtPlayheadForSelectedClip(withPulse) },
-                    onAutoBeatBpm = { bpm, withPulse -> viewModel.autoGenerateBeatsForSelectedClip(bpm, withPulse) },
-                    onRemoveBeatMarker = { relMs -> viewModel.removeBeatMarkerForSelectedClip(relMs) },
-                    onSeekToMarker = { absMs -> viewModel.seek(absMs) },
-                    onClearBeats = { viewModel.clearBeatsForSelectedClip() },
-                    onDismiss = { viewModel.setShowBeatsDialog(false) }
-                )
-            } else {
-                viewModel.setShowBeatsDialog(false)
-            }
         }
     }
     }

@@ -25,7 +25,6 @@
     <string name="dock_clip_effects">Effects</string>
     <string name="dock_clip_delete">Delete</string>
     <string name="dock_clip_speed">Speed</string>
-    <string name="dock_clip_beats">Beats</string>
     <string name="dock_clip_crop">Crop</string>
     <string name="dock_clip_duplicate">Duplicate</string>
     <string name="dock_clip_replace">Replace</string>
@@ -36,7 +35,8 @@
     <string name="transform_mode_drag">Drag</string>
     <string name="transform_mode_movement">Movement</string>
     <string name="transform_lock_position">Lock Pos</string>
-    <string name="transform_z_locked">Z Locked</string>
+    <string name="transform_lock_z_pos">Lock XY on Z</string>
+    <string name="transform_lock_rotate_pos">Lock Pos on Rotate</string>
     <string name="light_studio_title">Light Studio</string>
     <string name="light_my_assets">My Assets</string>
     <string name="animated_bg_title">Animated Backgrounds</string>

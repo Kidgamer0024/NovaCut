@@ -5,6 +5,7 @@ import com.kidgamer0022.supernova.model.CameraConfig
 import com.kidgamer0022.supernova.model.CameraMotionPreset
 import com.kidgamer0022.supernova.model.ClipItem
 import com.kidgamer0022.supernova.model.ClipType
+import com.kidgamer0022.supernova.model.ColorGradingSettings
 import com.kidgamer0022.supernova.model.CurveBreakpoint
 import com.kidgamer0022.supernova.model.EasingType
 import com.kidgamer0022.supernova.model.Keyframe
@@ -322,9 +323,46 @@ object KeyframeEvaluator {
         )
     }
 
+    private val defaultGrading = ColorGradingSettings()
+
+    fun evaluateColorGrading(
+        clip: ClipItem,
+        masterFallback: ColorGradingSettings,
+        currentTimeMs: Long
+    ): ColorGradingSettings {
+        val base = if (clip.colorGrading != defaultGrading) clip.colorGrading else masterFallback
+        val tracks = clip.keyframeTracks
+        if (tracks.isEmpty()) return base
+        val relTime = currentTimeMs - clip.startTimeMs
+
+        fun evalGrade(prop: AnimatableProperty, fallback: Float): Float {
+            val track = tracks[prop]
+            return if (track != null && track.keyframes.isNotEmpty()) {
+                prop.sanitizeValue(interpolate(track, relTime, fallback))
+            } else {
+                fallback
+            }
+        }
+
+        return base.copy(
+            opacity = evalGrade(AnimatableProperty.GRADE_OPACITY, base.opacity),
+            exposure = evalGrade(AnimatableProperty.GRADE_EXPOSURE, base.exposure),
+            contrast = evalGrade(AnimatableProperty.GRADE_CONTRAST, base.contrast),
+            saturation = evalGrade(AnimatableProperty.GRADE_SATURATION, base.saturation),
+            temperature = evalGrade(AnimatableProperty.GRADE_TEMPERATURE, base.temperature),
+            tint = evalGrade(AnimatableProperty.GRADE_TINT, base.tint),
+            shadows = evalGrade(AnimatableProperty.GRADE_SHADOWS, base.shadows),
+            vignette = evalGrade(AnimatableProperty.GRADE_VIGNETTE, base.vignette),
+            lutIntensity = evalGrade(AnimatableProperty.GRADE_LUT_INTENSITY, base.lutIntensity)
+        )
+    }
+
     fun evaluateProperty(clip: ClipItem, property: AnimatableProperty, currentTimeMs: Long): Float {
         val t = evaluateClipTransform(clip, currentTimeMs)
         val m = evaluateModel3D(clip, currentTimeMs)
+        val g by lazy(LazyThreadSafetyMode.NONE) {
+            evaluateColorGrading(clip, defaultGrading, currentTimeMs)
+        }
         return when (property) {
             AnimatableProperty.POSITION_X -> t.positionX
             AnimatableProperty.POSITION_Y -> t.positionY
@@ -343,6 +381,15 @@ object KeyframeEvaluator {
             AnimatableProperty.DEPTH_Z_3D -> m?.depthZ ?: property.defaultValue
             AnimatableProperty.EXTRUSION_3D -> m?.extrusionDepth ?: property.defaultValue
             AnimatableProperty.FOV_3D -> m?.fovDegrees ?: property.defaultValue
+            AnimatableProperty.GRADE_OPACITY -> g.opacity
+            AnimatableProperty.GRADE_EXPOSURE -> g.exposure
+            AnimatableProperty.GRADE_CONTRAST -> g.contrast
+            AnimatableProperty.GRADE_SATURATION -> g.saturation
+            AnimatableProperty.GRADE_TEMPERATURE -> g.temperature
+            AnimatableProperty.GRADE_TINT -> g.tint
+            AnimatableProperty.GRADE_SHADOWS -> g.shadows
+            AnimatableProperty.GRADE_VIGNETTE -> g.vignette
+            AnimatableProperty.GRADE_LUT_INTENSITY -> g.lutIntensity
         }
     }
 
@@ -481,7 +528,8 @@ object KeyframeEvaluator {
         val shakeRoll = if (shakeAmp > 0.001f) shakeAmp * 2.8f * sin(timeSec * 15.1f) else 0f
 
         val fovScale = (50f / cfg.fovDegrees.coerceIn(20f, 120f)).coerceIn(0.45f, 2.5f)
-        val totalZoom = (cfg.zoom * worldT.scaleX * motionZoom * fovScale).coerceIn(0.25f, 5.0f)
+        val zScale = perspectiveScaleForZ(worldT.positionZ)
+        val totalZoom = (cfg.zoom * worldT.scaleX * zScale * motionZoom * fovScale).coerceIn(0.25f, 6.0f)
 
         return EvaluatedCameraFrame(
             zoom = totalZoom,

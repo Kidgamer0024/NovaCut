@@ -1386,6 +1386,9 @@ object EffectRenderer {
                     }
                 }
             }
+            EffectKernel.DEPTH_3D_EXTRUDE -> {
+                // Rendered geometrically via multi-slice 3D perspective extrusion in drawModulatedClipLayerContent / VideoExporter
+            }
         }
     }
 }

@@ -59,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,11 +78,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kidgamer0022.supernova.data.EffectCatalog
+import com.kidgamer0022.supernova.model.EffectKernel
 import com.kidgamer0022.supernova.model.EffectType
 import com.kidgamer0022.supernova.model.VideoEffect
 import com.kidgamer0022.supernova.ui.theme.studioPalette
 import com.kidgamer0022.supernova.ui.theme.studioUiConfig
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun EffectsStackEditor(
@@ -276,6 +279,14 @@ internal fun EffectCard(
                     paramC = preset.defaultParamC,
                     secondaryColorHex = preset.defaultSecondaryColorHex,
                     variantEnabled = preset.defaultVariantEnabled,
+                    depthTiltX = preset.defaultDepthTiltX,
+                    depthTiltY = preset.defaultDepthTiltY,
+                    depthExtrusion = preset.defaultDepthExtrusion,
+                    depthSlices = preset.defaultDepthSlices,
+                    depthPerspective = preset.defaultDepthPerspective,
+                    depthRimLight = preset.defaultDepthRimLight,
+                    depthShadowStrength = preset.defaultDepthShadowStrength,
+                    depthAutoOrbit = preset.defaultDepthAutoOrbit,
                     motionCurve = "Ease In-Out",
                     playbackMode = "Loop"
                 )
@@ -289,6 +300,14 @@ internal fun EffectCard(
                     paramB = 0.5f,
                     paramC = 0.5f,
                     variantEnabled = false,
+                    depthTiltX = 14f,
+                    depthTiltY = -20f,
+                    depthExtrusion = 0.60f,
+                    depthSlices = 14,
+                    depthPerspective = 0.50f,
+                    depthRimLight = 0.60f,
+                    depthShadowStrength = 0.55f,
+                    depthAutoOrbit = false,
                     motionCurve = "Ease In-Out",
                     playbackMode = "Loop"
                 )
@@ -686,6 +705,121 @@ internal fun EffectCard(
                                 .size(width = 40.dp, height = 22.dp)
                                 .testTag("fx_variant_switch_${effect.id}")
                         )
+                    }
+                }
+
+                if (effect.effectiveKernel == EffectKernel.DEPTH_3D_EXTRUDE) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.darkBg,
+                        border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("fx_3d_depth_controls_${effect.id}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "3D Depth & Perspective Controls",
+                                    color = palette.accentPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Auto-Orbit",
+                                        color = palette.textSecondary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Switch(
+                                        checked = effect.depthAutoOrbit,
+                                        onCheckedChange = { onUpdate(effect.copy(depthAutoOrbit = it)) },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = palette.accentPrimary,
+                                            checkedTrackColor = palette.accentPrimary.copy(alpha = 0.35f)
+                                        ),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("fx_3d_auto_orbit_${effect.id}")
+                                    )
+                                }
+                            }
+
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.Tune,
+                                label = "Pitch (X)",
+                                value = effect.depthTiltX,
+                                range = -65f..65f,
+                                accent = palette.accentPrimary,
+                                display = "${effect.depthTiltX.roundToInt()}°",
+                                onValueChange = { onUpdate(effect.copy(depthTiltX = it)) }
+                            )
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.Tune,
+                                label = "Yaw (Y)",
+                                value = effect.depthTiltY,
+                                range = -65f..65f,
+                                accent = palette.accentPrimary,
+                                display = "${effect.depthTiltY.roundToInt()}°",
+                                onValueChange = { onUpdate(effect.copy(depthTiltY = it)) }
+                            )
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.GridView,
+                                label = "Extrusion",
+                                value = effect.depthExtrusion,
+                                range = 0.05f..1.50f,
+                                accent = palette.accentPrimary,
+                                display = String.format(Locale.US, "%.2fx", effect.depthExtrusion),
+                                onValueChange = { onUpdate(effect.copy(depthExtrusion = it)) }
+                            )
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.GridView,
+                                label = "Slices",
+                                value = effect.depthSlices.toFloat(),
+                                range = 4f..28f,
+                                accent = palette.accentPrimary,
+                                display = "${effect.depthSlices}",
+                                onValueChange = { onUpdate(effect.copy(depthSlices = it.roundToInt().coerceIn(4, 28))) }
+                            )
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.AutoAwesome,
+                                label = "FOV",
+                                value = effect.depthPerspective,
+                                range = 0.05f..1.0f,
+                                accent = palette.accentPrimary,
+                                display = "${(effect.depthPerspective * 100f).roundToInt()}%",
+                                onValueChange = { onUpdate(effect.copy(depthPerspective = it)) }
+                            )
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.Star,
+                                label = "Rim Glow",
+                                value = effect.depthRimLight,
+                                range = 0f..1f,
+                                accent = palette.accentPrimary,
+                                display = "${(effect.depthRimLight * 100f).roundToInt()}%",
+                                onValueChange = { onUpdate(effect.copy(depthRimLight = it)) }
+                            )
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.Cloud,
+                                label = "Shadow",
+                                value = effect.depthShadowStrength,
+                                range = 0f..1f,
+                                accent = palette.accentPrimary,
+                                display = "${(effect.depthShadowStrength * 100f).roundToInt()}%",
+                                onValueChange = { onUpdate(effect.copy(depthShadowStrength = it)) }
+                            )
+                        }
                     }
                 }
             }

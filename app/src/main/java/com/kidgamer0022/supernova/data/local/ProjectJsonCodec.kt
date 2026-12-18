@@ -268,6 +268,14 @@ object ProjectJsonCodec {
                 put("variantLabel", eff.variantLabel)
                 put("motionCurve", eff.motionCurve)
                 put("playbackMode", eff.playbackMode)
+                put("depthTiltX", eff.depthTiltX.toDouble())
+                put("depthTiltY", eff.depthTiltY.toDouble())
+                put("depthExtrusion", eff.depthExtrusion.toDouble())
+                put("depthSlices", eff.depthSlices)
+                put("depthPerspective", eff.depthPerspective.toDouble())
+                put("depthShadowStrength", eff.depthShadowStrength.toDouble())
+                put("depthRimLight", eff.depthRimLight.toDouble())
+                put("depthAutoOrbit", eff.depthAutoOrbit)
             })
         }
         obj.put("effects", effectsArr)
@@ -534,7 +542,15 @@ object ProjectJsonCodec {
                     variantEnabled = eObj.optBoolean("variantEnabled", false),
                     variantLabel = eObj.optString("variantLabel", "Alt Mode"),
                     motionCurve = eObj.optString("motionCurve", "Ease In-Out"),
-                    playbackMode = eObj.optString("playbackMode", "Loop")
+                    playbackMode = eObj.optString("playbackMode", "Loop"),
+                    depthTiltX = eObj.optDouble("depthTiltX", 18.0).toFloat(),
+                    depthTiltY = eObj.optDouble("depthTiltY", -24.0).toFloat(),
+                    depthExtrusion = eObj.optDouble("depthExtrusion", 0.55).toFloat(),
+                    depthSlices = eObj.optInt("depthSlices", 12),
+                    depthPerspective = eObj.optDouble("depthPerspective", 0.55).toFloat(),
+                    depthShadowStrength = eObj.optDouble("depthShadowStrength", 0.60).toFloat(),
+                    depthRimLight = eObj.optDouble("depthRimLight", 0.65).toFloat(),
+                    depthAutoOrbit = eObj.optBoolean("depthAutoOrbit", false)
                 )
             }
         }

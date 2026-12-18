@@ -85,6 +85,7 @@ import com.kidgamer0022.supernova.engine.KeyframeEvaluator
 import com.kidgamer0022.supernova.engine.MaskCompositor
 import com.kidgamer0022.supernova.engine.Mesh3DParser
 import com.kidgamer0022.supernova.engine.Mesh3DRenderer.drawModel3D
+import com.kidgamer0022.supernova.engine.MotionBlurPassSpec
 import com.kidgamer0022.supernova.engine.gpu.GLTextureView
 import com.kidgamer0022.supernova.engine.gpu.GpuTexturePool
 import com.kidgamer0022.supernova.engine.gpu.GpuTimelineRenderer
@@ -92,6 +93,7 @@ import com.kidgamer0022.supernova.engine.gpu.HardwareBackend
 import com.kidgamer0022.supernova.engine.gpu.HardwareRenderPipeline
 import com.kidgamer0022.supernova.engine.gpu.PipelineTelemetry
 import com.kidgamer0022.supernova.engine.gpu.PreviewRenderScale
+import com.kidgamer0022.supernova.model.CameraMotionPreset
 import com.kidgamer0022.supernova.model.ClipBlendMode
 import com.kidgamer0022.supernova.model.ClipItem
 import com.kidgamer0022.supernova.model.ClipType
@@ -112,6 +114,9 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.tan
 
@@ -640,9 +645,18 @@ fun VideoMonitorCanvas(
             val selectionHudStaticDuringPlay = remember(project, selectedClipObj, hardwareAccelerationEnabled, activeBackend, isPlaying, hasComposeOnlyLayers) {
                 if (!hardwareAccelerationEnabled || activeBackend != HardwareBackend.GLES20_GPU || !isPlaying || hasComposeOnlyLayers || selectedClipObj == null) {
                     false
+                } else if (selectedClipObj.type == ClipType.CAMERA) {
+                    false
                 } else {
                     val camStatic = project.tracks.none { tr ->
-                        tr.isVisible && tr.clips.any { it.type == ClipType.CAMERA && it.keyframeTracks.isNotEmpty() }
+                        tr.isVisible && tr.clips.any {
+                            it.type == ClipType.CAMERA && (
+                                it.keyframeTracks.isNotEmpty() ||
+                                    it.parentClipId != null ||
+                                    (it.cameraConfig?.motionPreset ?: CameraMotionPreset.STATIC) != CameraMotionPreset.STATIC ||
+                                    (it.cameraConfig?.handheldShake ?: 0f) > 0.001f
+                                )
+                        }
                     }
                     camStatic &&
                         selectedClipObj.keyframeTracks.isEmpty() &&
@@ -1089,6 +1103,27 @@ fun VideoMonitorCanvas(
                             drawLine(hudColor, Offset(inset, canvasH - inset), Offset(inset, canvasH - inset - arm), strokeWidth = 2.dp.toPx())
                             drawLine(hudColor, Offset(canvasW - inset, canvasH - inset), Offset(canvasW - inset - arm, canvasH - inset), strokeWidth = 2.dp.toPx())
                             drawLine(hudColor, Offset(canvasW - inset, canvasH - inset), Offset(canvasW - inset, canvasH - inset - arm), strokeWidth = 2.dp.toPx())
+                            if (camSelected) {
+                                drawRect(
+                                    color = hudColor.copy(alpha = 0.42f),
+                                    topLeft = Offset(canvasW * 0.08f, canvasH * 0.08f),
+                                    size = Size(canvasW * 0.84f, canvasH * 0.84f),
+                                    style = Stroke(
+                                        width = 1.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                                    )
+                                )
+                                val cx = canvasW / 2f
+                                val cy = canvasH / 2f
+                                val reticleArm = 10.dp.toPx()
+                                drawLine(hudColor, Offset(cx - reticleArm, cy), Offset(cx + reticleArm, cy), strokeWidth = 1.4.dp.toPx())
+                                drawLine(hudColor, Offset(cx, cy - reticleArm), Offset(cx, cy + reticleArm), strokeWidth = 1.4.dp.toPx())
+                                drawCircle(
+                                    color = hudColor,
+                                    radius = 3.5.dp.toPx(),
+                                    center = Offset(inset + 8.dp.toPx(), inset + 8.dp.toPx())
+                                )
+                            }
                         }
                     } else {
                         renderScenePass()
@@ -1495,9 +1530,185 @@ private fun DrawScope.drawModulatedClipLayerContent(
     }
 
     try {
-        val hasBlur = modulation.blurPassRadiusPx > 0.6f && modulation.bloomIntensity <= 0.01f
+        val d3d = modulation.depth3d
+        fun DrawScope.drawSliceRaw(
+            subAlpha: Float,
+            overrideFilter: ColorFilter = clipColorFilter,
+            overrideMatrix: FloatArray? = null
+        ) {
+            val needsSliceVectorLayer = overrideMatrix != null &&
+                clip.type != ClipType.VIDEO_SAMPLE &&
+                clip.type != ClipType.COLOR_BG &&
+                clip.type != ClipType.MODEL_3D
+            if (needsSliceVectorLayer && overrideMatrix != null) {
+                val layerPaint = Paint().apply {
+                    colorFilter = ColorFilter.colorMatrix(ColorMatrix(overrideMatrix))
+                }
+                drawContext.canvas.saveLayer(
+                    Rect(-clipBoundW, -clipBoundH, clipBoundW, clipBoundH),
+                    layerPaint
+                )
+                try {
+                    drawClipLayerContent(
+                        context = context,
+                        clip = clip,
+                        currentTimeMs = currentTimeMs,
+                        sourceTimeMs = sourceTimeMs,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        clipBitmaps = clipBitmaps,
+                        activePipeline = activePipeline,
+                        previewScale = previewScale,
+                        clipColorFilter = overrideFilter,
+                        transform = transform.copy(opacity = subAlpha),
+                        textMeasurer = textMeasurer,
+                        textLayoutCache = textLayoutCache,
+                        useProxies = useProxies
+                    )
+                } finally {
+                    drawContext.canvas.restore()
+                }
+            } else {
+                drawClipLayerContent(
+                    context = context,
+                    clip = clip,
+                    currentTimeMs = currentTimeMs,
+                    sourceTimeMs = sourceTimeMs,
+                    canvasW = canvasW,
+                    canvasH = canvasH,
+                    clipBitmaps = clipBitmaps,
+                    activePipeline = activePipeline,
+                    previewScale = previewScale,
+                    clipColorFilter = overrideFilter,
+                    transform = transform.copy(opacity = subAlpha),
+                    textMeasurer = textMeasurer,
+                    textLayoutCache = textLayoutCache,
+                    useProxies = useProxies
+                )
+            }
+        }
+
+        fun DrawScope.drawWithDepthIfActive(
+            subAlpha: Float,
+            overrideFilter: ColorFilter = clipColorFilter,
+            overrideMatrix: FloatArray? = null
+        ) {
+            if (d3d == null) {
+                drawSliceRaw(subAlpha, overrideFilter, overrideMatrix)
+                return
+            }
+
+            val cam3d = android.graphics.Camera()
+            val mat3d = android.graphics.Matrix()
+            val camDistInches = -(max(clipBoundW, clipBoundH).coerceAtLeast(120f) / 72f) *
+                (2.6f - d3d.perspective * 1.85f).coerceIn(0.65f, 3.0f)
+            val depthPx = min(clipBoundW, clipBoundH) * 0.16f * d3d.extrusion
+            val sliceCount = d3d.slices.coerceIn(3, 28)
+
+            val sideR = ((d3d.sideColorHex shr 16) and 0xFF) / 255f
+            val sideG = ((d3d.sideColorHex shr 8) and 0xFF) / 255f
+            val sideB = (d3d.sideColorHex and 0xFF) / 255f
+
+            val rimR = ((d3d.primaryColorHex shr 16) and 0xFF) / 255f
+            val rimG = ((d3d.primaryColorHex shr 8) and 0xFF) / 255f
+            val rimB = (d3d.primaryColorHex and 0xFF) / 255f
+
+            val baseCm = overrideMatrix ?: modulation.combinedColorMatrix
+
+            fun concat3dAtZ(zPx: Float, extraTx: Float = 0f, extraTy: Float = 0f) {
+                cam3d.save()
+                cam3d.setLocation(0f, 0f, camDistInches)
+                cam3d.rotateX(d3d.tiltXDeg)
+                cam3d.rotateY(d3d.tiltYDeg)
+                cam3d.translate(extraTx, -extraTy, zPx)
+                cam3d.getMatrix(mat3d)
+                cam3d.restore()
+                drawContext.canvas.nativeCanvas.concat(mat3d)
+            }
+
+            // 1. Cast Drop Shadow behind extruded 3D object
+            if (d3d.shadowStrength > 0.02f) {
+                val shadowMat = floatArrayOf(
+                    0f, 0f, 0f, 0f, 0f,
+                    0f, 0f, 0f, 0f, 0f,
+                    0f, 0f, 0f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+                val shadowFilter = ColorFilter.colorMatrix(ColorMatrix(shadowMat))
+                val shAlpha = (subAlpha * d3d.shadowStrength * 0.42f).coerceIn(0f, 0.72f)
+                drawContext.canvas.nativeCanvas.save()
+                concat3dAtZ(depthPx + 18f, extraTx = d3d.tiltYDeg * 0.35f, extraTy = 12f)
+                drawSliceRaw(shAlpha, shadowFilter, shadowMat)
+                drawContext.canvas.nativeCanvas.restore()
+            }
+
+            // 2. Back-to-front solid extrusion slices
+            for (s in sliceCount downTo 1) {
+                val frac = s.toFloat() / sliceCount.toFloat()
+                val zPx = frac * depthPx
+                val shade = (1f - 0.52f * frac).coerceIn(0.24f, 1f)
+                val tintMix = (0.58f * frac).coerceIn(0f, 0.72f)
+                val rGain = shade * ((1f - tintMix) + sideR * tintMix * 1.15f)
+                val gGain = shade * ((1f - tintMix) + sideG * tintMix * 1.15f)
+                val bGain = shade * ((1f - tintMix) + sideB * tintMix * 1.15f)
+                val sideCm = floatArrayOf(
+                    rGain, 0f, 0f, 0f, sideR * 42f * tintMix,
+                    0f, gGain, 0f, 0f, sideG * 42f * tintMix,
+                    0f, 0f, bGain, 0f, sideB * 42f * tintMix,
+                    0f, 0f, 0f, 1f, 0f
+                )
+                val sliceCm = EffectCompositor.combineColorMatrices(baseCm, sideCm) ?: sideCm
+                val sliceFilter = ColorFilter.colorMatrix(ColorMatrix(sliceCm))
+                val sliceAlpha = (subAlpha * (0.88f - 0.25f * frac)).coerceIn(0.15f, 1f)
+                drawContext.canvas.nativeCanvas.save()
+                concat3dAtZ(zPx)
+                drawSliceRaw(sliceAlpha, sliceFilter, sliceCm)
+                drawContext.canvas.nativeCanvas.restore()
+            }
+
+            // 3. Rim Edge Specular Glow just behind front face
+            if (d3d.rimLight > 0.04f) {
+                val rimMat = floatArrayOf(
+                    0.35f, 0f, 0f, 0f, rimR * 210f * d3d.rimLight,
+                    0f, 0.35f, 0f, 0f, rimG * 210f * d3d.rimLight,
+                    0f, 0f, 0.35f, 0f, rimB * 210f * d3d.rimLight,
+                    0f, 0f, 0f, 1f, 0f
+                )
+                val rimFilter = ColorFilter.colorMatrix(ColorMatrix(rimMat))
+                val rimAlpha = (subAlpha * d3d.rimLight * 0.65f).coerceIn(0f, 0.85f)
+                drawContext.canvas.nativeCanvas.save()
+                concat3dAtZ(1.5f)
+                scale(scaleX = 1.018f, scaleY = 1.018f) {
+                    drawSliceRaw(rimAlpha, rimFilter, rimMat)
+                }
+                drawContext.canvas.nativeCanvas.restore()
+            }
+
+            // 4. Front Hero Face
+            drawContext.canvas.nativeCanvas.save()
+            concat3dAtZ(0f)
+            drawSliceRaw(subAlpha, overrideFilter, overrideMatrix)
+            if (d3d.wireBevel) {
+                drawRect(
+                    color = Color(d3d.primaryColorHex).copy(alpha = (subAlpha * 0.84f).coerceIn(0f, 1f)),
+                    topLeft = Offset(-clipBoundW / 2f, -clipBoundH / 2f),
+                    size = Size(clipBoundW, clipBoundH),
+                    style = Stroke(width = 2.2.dp.toPx())
+                )
+            }
+            drawContext.canvas.nativeCanvas.restore()
+        }
+
+        val hasBlur = modulation.blurPassRadiusPx > 0.6f
         val hasBloom = modulation.bloomIntensity > 0.01f
-        val hasMotion = modulation.motionBlurDistancePx > 0.6f
+        val motionPasses = if (modulation.motionBlurPasses.isNotEmpty()) {
+            modulation.motionBlurPasses
+        } else if (modulation.motionBlurDistancePx > 0.6f) {
+            listOf(MotionBlurPassSpec(modulation.motionBlurAngleRad, modulation.motionBlurDistancePx))
+        } else {
+            emptyList()
+        }
+        val hasMotion = motionPasses.isNotEmpty()
         val hasRadial = modulation.radialBlurZoomStrength > 0.005f
         val hasRgbSplit = modulation.rgbSplitPx > 0.5f
 
@@ -1508,22 +1719,7 @@ private fun DrawScope.drawModulatedClipLayerContent(
         }
 
         // 1. Core clip pass
-        drawClipLayerContent(
-            context = context,
-            clip = clip,
-            currentTimeMs = currentTimeMs,
-            sourceTimeMs = sourceTimeMs,
-            canvasW = canvasW,
-            canvasH = canvasH,
-            clipBitmaps = clipBitmaps,
-            activePipeline = activePipeline,
-            previewScale = previewScale,
-            clipColorFilter = clipColorFilter,
-            transform = transform.copy(opacity = coreAlpha),
-            textMeasurer = textMeasurer,
-            textLayoutCache = textLayoutCache,
-            useProxies = useProxies
-        )
+        drawWithDepthIfActive(coreAlpha, clipColorFilter)
 
         // 2. Real Optical Multi-Tap Blur (Gaussian / Frosted Glass / Tilt-Shift)
         if (hasBlur) {
@@ -1536,22 +1732,7 @@ private fun DrawScope.drawModulatedClipLayerContent(
                 val ox = (cos(ang) * rOuter).toFloat()
                 val oy = (sin(ang) * rOuter).toFloat()
                 translate(left = ox, top = oy) {
-                    drawClipLayerContent(
-                        context = context,
-                        clip = clip,
-                        currentTimeMs = currentTimeMs,
-                        sourceTimeMs = sourceTimeMs,
-                        canvasW = canvasW,
-                        canvasH = canvasH,
-                        clipBitmaps = clipBitmaps,
-                        activePipeline = activePipeline,
-                        previewScale = previewScale,
-                        clipColorFilter = clipColorFilter,
-                        transform = transform.copy(opacity = tapAlphaOuter),
-                        textMeasurer = textMeasurer,
-                        textLayoutCache = textLayoutCache,
-                        useProxies = useProxies
-                    )
+                    drawWithDepthIfActive(tapAlphaOuter, clipColorFilter)
                 }
             }
             for (k in 0 until 4) {
@@ -1559,22 +1740,7 @@ private fun DrawScope.drawModulatedClipLayerContent(
                 val ox = (cos(ang) * rInner).toFloat()
                 val oy = (sin(ang) * rInner).toFloat()
                 translate(left = ox, top = oy) {
-                    drawClipLayerContent(
-                        context = context,
-                        clip = clip,
-                        currentTimeMs = currentTimeMs,
-                        sourceTimeMs = sourceTimeMs,
-                        canvasW = canvasW,
-                        canvasH = canvasH,
-                        clipBitmaps = clipBitmaps,
-                        activePipeline = activePipeline,
-                        previewScale = previewScale,
-                        clipColorFilter = clipColorFilter,
-                        transform = transform.copy(opacity = tapAlphaInner),
-                        textMeasurer = textMeasurer,
-                        textLayoutCache = textLayoutCache,
-                        useProxies = useProxies
-                    )
+                    drawWithDepthIfActive(tapAlphaInner, clipColorFilter)
                 }
             }
         }
@@ -1590,29 +1756,14 @@ private fun DrawScope.drawModulatedClipLayerContent(
             )
             try {
                 val tapAlpha = (baseOpacity * modulation.bloomIntensity * 0.16f).coerceIn(0.03f, 0.28f)
-                val rBloom = modulation.blurPassRadiusPx.coerceAtLeast(3f)
+                val rBloom = modulation.bloomRadiusPx.coerceAtLeast(3f)
                 for (k in 0 until 6) {
                     val ang = k * (PI / 3.0)
                     translate(
                         left = (cos(ang) * rBloom).toFloat(),
                         top = (sin(ang) * rBloom).toFloat()
                     ) {
-                        drawClipLayerContent(
-                            context = context,
-                            clip = clip,
-                            currentTimeMs = currentTimeMs,
-                            sourceTimeMs = sourceTimeMs,
-                            canvasW = canvasW,
-                            canvasH = canvasH,
-                            clipBitmaps = clipBitmaps,
-                            activePipeline = activePipeline,
-                            previewScale = previewScale,
-                            clipColorFilter = clipColorFilter,
-                            transform = transform.copy(opacity = tapAlpha),
-                            textMeasurer = textMeasurer,
-                            textLayoutCache = textLayoutCache,
-                            useProxies = useProxies
-                        )
+                        drawWithDepthIfActive(tapAlpha, clipColorFilter)
                     }
                 }
             } finally {
@@ -1620,33 +1771,21 @@ private fun DrawScope.drawModulatedClipLayerContent(
             }
         }
 
-        // 4. Directional Motion Blur clip smear passes
+        // 4. Directional Motion Blur clip smear passes (stacked passes)
         if (hasMotion) {
-            val dirX = cos(modulation.motionBlurAngleRad)
-            val dirY = sin(modulation.motionBlurAngleRad)
             val weights = floatArrayOf(-1.0f, -0.5f, 0.5f, 1.0f)
-            val ghostAlpha = (baseOpacity * 0.22f).coerceIn(0.04f, 0.42f)
-            for (w in weights) {
-                translate(
-                    left = dirX * modulation.motionBlurDistancePx * w,
-                    top = dirY * modulation.motionBlurDistancePx * w
-                ) {
-                    drawClipLayerContent(
-                        context = context,
-                        clip = clip,
-                        currentTimeMs = currentTimeMs,
-                        sourceTimeMs = sourceTimeMs,
-                        canvasW = canvasW,
-                        canvasH = canvasH,
-                        clipBitmaps = clipBitmaps,
-                        activePipeline = activePipeline,
-                        previewScale = previewScale,
-                        clipColorFilter = clipColorFilter,
-                        transform = transform.copy(opacity = ghostAlpha),
-                        textMeasurer = textMeasurer,
-                        textLayoutCache = textLayoutCache,
-                        useProxies = useProxies
-                    )
+            val passCountFactor = if (motionPasses.size > 1) 1f + (motionPasses.size - 1) * 0.45f else 1f
+            val ghostAlpha = (baseOpacity * (0.22f / passCountFactor)).coerceIn(0.03f, 0.42f)
+            for (pass in motionPasses) {
+                val dirX = cos(pass.angleRad)
+                val dirY = sin(pass.angleRad)
+                for (w in weights) {
+                    translate(
+                        left = dirX * pass.distancePx * w,
+                        top = dirY * pass.distancePx * w
+                    ) {
+                        drawWithDepthIfActive(ghostAlpha, clipColorFilter)
+                    }
                 }
             }
         }
@@ -1658,22 +1797,7 @@ private fun DrawScope.drawModulatedClipLayerContent(
                 val s = 1f + step * strength
                 val alphaStep = (baseOpacity * (0.26f / step)).coerceIn(0.04f, 0.40f)
                 scale(scaleX = s, scaleY = s) {
-                    drawClipLayerContent(
-                        context = context,
-                        clip = clip,
-                        currentTimeMs = currentTimeMs,
-                        sourceTimeMs = sourceTimeMs,
-                        canvasW = canvasW,
-                        canvasH = canvasH,
-                        clipBitmaps = clipBitmaps,
-                        activePipeline = activePipeline,
-                        previewScale = previewScale,
-                        clipColorFilter = clipColorFilter,
-                        transform = transform.copy(opacity = alphaStep),
-                        textMeasurer = textMeasurer,
-                        textLayoutCache = textLayoutCache,
-                        useProxies = useProxies
-                    )
+                    drawWithDepthIfActive(alphaStep, clipColorFilter)
                 }
             }
         }
@@ -1683,8 +1807,10 @@ private fun DrawScope.drawModulatedClipLayerContent(
             val dx = cos(modulation.rgbSplitAngleRad) * modulation.rgbSplitPx
             val dy = sin(modulation.rgbSplitAngleRad) * modulation.rgbSplitPx * 0.45f
             val channelAlpha = (baseOpacity * 0.48f).coerceIn(0.12f, 0.65f)
-            val redFilter = ColorFilter.colorMatrix(ColorMatrix(EffectCompositor.createChannelIsolationMatrix(1f, 0.08f, 0.08f)))
-            val cyanFilter = ColorFilter.colorMatrix(ColorMatrix(EffectCompositor.createChannelIsolationMatrix(0.08f, 0.88f, 1f)))
+            val redMat = EffectCompositor.createChannelIsolationMatrix(1f, 0.08f, 0.08f)
+            val cyanMat = EffectCompositor.createChannelIsolationMatrix(0.08f, 0.88f, 1f)
+            val redFilter = ColorFilter.colorMatrix(ColorMatrix(redMat))
+            val cyanFilter = ColorFilter.colorMatrix(ColorMatrix(cyanMat))
 
             val screenPaint = Paint().apply { blendMode = BlendMode.Screen }
             drawContext.canvas.saveLayer(
@@ -1693,40 +1819,10 @@ private fun DrawScope.drawModulatedClipLayerContent(
             )
             try {
                 translate(left = -dx, top = -dy) {
-                    drawClipLayerContent(
-                        context = context,
-                        clip = clip,
-                        currentTimeMs = currentTimeMs,
-                        sourceTimeMs = sourceTimeMs,
-                        canvasW = canvasW,
-                        canvasH = canvasH,
-                        clipBitmaps = clipBitmaps,
-                        activePipeline = activePipeline,
-                        previewScale = previewScale,
-                        clipColorFilter = redFilter,
-                        transform = transform.copy(opacity = channelAlpha),
-                        textMeasurer = textMeasurer,
-                        textLayoutCache = textLayoutCache,
-                        useProxies = useProxies
-                    )
+                    drawWithDepthIfActive(channelAlpha, redFilter, redMat)
                 }
                 translate(left = dx, top = dy) {
-                    drawClipLayerContent(
-                        context = context,
-                        clip = clip,
-                        currentTimeMs = currentTimeMs,
-                        sourceTimeMs = sourceTimeMs,
-                        canvasW = canvasW,
-                        canvasH = canvasH,
-                        clipBitmaps = clipBitmaps,
-                        activePipeline = activePipeline,
-                        previewScale = previewScale,
-                        clipColorFilter = cyanFilter,
-                        transform = transform.copy(opacity = channelAlpha),
-                        textMeasurer = textMeasurer,
-                        textLayoutCache = textLayoutCache,
-                        useProxies = useProxies
-                    )
+                    drawWithDepthIfActive(channelAlpha, cyanFilter, cyanMat)
                 }
             } finally {
                 drawContext.canvas.restore()
@@ -1741,22 +1837,7 @@ private fun DrawScope.drawModulatedClipLayerContent(
                 if (botY > topY + 1f) {
                     clipRect(-clipBoundW / 2f, topY, clipBoundW / 2f, botY) {
                         translate(left = slice.shiftPx, top = 0f) {
-                            drawClipLayerContent(
-                                context = context,
-                                clip = clip,
-                                currentTimeMs = currentTimeMs,
-                                sourceTimeMs = sourceTimeMs,
-                                canvasW = canvasW,
-                                canvasH = canvasH,
-                                clipBitmaps = clipBitmaps,
-                                activePipeline = activePipeline,
-                                previewScale = previewScale,
-                                clipColorFilter = clipColorFilter,
-                                transform = transform.copy(opacity = baseOpacity),
-                                textMeasurer = textMeasurer,
-                                textLayoutCache = textLayoutCache,
-                                useProxies = useProxies
-                            )
+                            drawWithDepthIfActive(baseOpacity, clipColorFilter)
                         }
                     }
                 }

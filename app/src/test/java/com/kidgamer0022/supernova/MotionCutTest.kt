@@ -1532,6 +1532,7 @@ class MotionCutTest {
         )
 
         val clipSelectedOptions = com.kidgamer0022.supernova.ui.components.EditorDockOption.forSelectionState(hasSelectedClip = true)
+        assertFalse(com.kidgamer0022.supernova.ui.components.EditorDockOption.entries.any { it.name == "CLIP_BEATS" })
         assertEquals(
             listOf(
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.ADD,
@@ -1545,7 +1546,6 @@ class MotionCutTest {
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_EFFECTS,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_DELETE,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_SPEED,
-                com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_BEATS,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_CROP,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_DUPLICATE,
                 com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_REPLACE,
@@ -2265,7 +2265,7 @@ class MotionCutTest {
     @Test
     fun testExpanded68EffectCatalogCustomizationsAndJsonRoundtrip() {
         val presets = com.kidgamer0022.supernova.data.EffectCatalog.allPresets
-        assertEquals(68, com.kidgamer0022.supernova.model.EffectKernel.entries.size)
+        assertEquals(69, com.kidgamer0022.supernova.model.EffectKernel.entries.size)
         assertEquals(com.kidgamer0022.supernova.model.EffectKernel.entries.toSet(), presets.map { it.kernel }.toSet())
 
         val bannedTokens = listOf("cyber", "alight", "gold motion", "ultra motion", "node video", "capcut")
@@ -4880,28 +4880,43 @@ class MotionCutTest {
         val firstClip = vm.currentProject.value.tracks.flatMap { it.clips }.first()
         vm.selectClip(firstClip.id)
 
-        // 1. Z-Depth lock is ON by default
-        assertTrue(vm.isZDepthLocked.value)
-        val initialZ = vm.currentProject.value.findClip(firstClip.id)!!.baseTransform.positionZ
-        vm.setMovePosition(45f, -30f, 320f, respectZLock = true)
-        val afterLockedSet = vm.currentProject.value.findClip(firstClip.id)!!
-        assertEquals(45f, afterLockedSet.baseTransform.positionX, 0.01f)
-        assertEquals(-30f, afterLockedSet.baseTransform.positionY, 0.01f)
-        assertEquals(initialZ, afterLockedSet.baseTransform.positionZ, 0.01f)
+        // 1. Z-Position lock is ON by default: Z Depth is ALWAYS adjustable, while X/Y position stays locked during Z adjustment
+        assertTrue(vm.isZPositionLocked.value)
+        vm.setMovePosition(45f, -30f, 320f, respectZPositionLock = true)
+        val afterZLockedSet = vm.currentProject.value.findClip(firstClip.id)!!
+        assertEquals(0f, afterZLockedSet.baseTransform.positionX, 0.01f)
+        assertEquals(0f, afterZLockedSet.baseTransform.positionY, 0.01f)
+        assertEquals(320f, afterZLockedSet.baseTransform.positionZ, 0.01f)
 
-        // Unlock Z and verify Z now updates and re-locking preserves Z on reset
-        vm.toggleZDepthLock()
-        assertFalse(vm.isZDepthLocked.value)
-        vm.setMovePosition(45f, -30f, 240f, respectZLock = true)
-        assertEquals(240f, vm.currentProject.value.findClip(firstClip.id)!!.baseTransform.positionZ, 0.01f)
+        // Even delta adjustments with Z changes freeze X/Y when isZPositionLocked is ON
+        vm.adjustMoveDelta(deltaX = 25f, deltaY = -18f, deltaZ = -40f, respectZPositionLock = true)
+        val afterZLockedDelta = vm.currentProject.value.findClip(firstClip.id)!!
+        assertEquals(0f, afterZLockedDelta.baseTransform.positionX, 0.01f)
+        assertEquals(0f, afterZLockedDelta.baseTransform.positionY, 0.01f)
+        assertEquals(280f, afterZLockedDelta.baseTransform.positionZ, 0.01f)
 
-        vm.toggleZDepthLock()
-        assertTrue(vm.isZDepthLocked.value)
-        vm.resetTransformPadMode(com.kidgamer0022.supernova.ui.components.TransformPadMode.MOVE, respectZLock = true)
-        val afterLockedReset = vm.currentProject.value.findClip(firstClip.id)!!
-        assertEquals(0f, afterLockedReset.baseTransform.positionX, 0.01f)
-        assertEquals(0f, afterLockedReset.baseTransform.positionY, 0.01f)
-        assertEquals(240f, afterLockedReset.baseTransform.positionZ, 0.01f)
+        // When Z is not changing (dz = 0), X/Y move normally even while Z-position lock is ON
+        vm.adjustMoveDelta(deltaX = 25f, deltaY = -15f, deltaZ = 0f, respectZPositionLock = true)
+        val afterPureXyMove = vm.currentProject.value.findClip(firstClip.id)!!
+        assertEquals(25f, afterPureXyMove.baseTransform.positionX, 0.01f)
+        assertEquals(-15f, afterPureXyMove.baseTransform.positionY, 0.01f)
+        assertEquals(280f, afterPureXyMove.baseTransform.positionZ, 0.01f)
+
+        // Unlock XY during Z adjustment and verify both XY and Z update together
+        vm.toggleZPositionLock()
+        assertFalse(vm.isZPositionLocked.value)
+        vm.setMovePosition(45f, -30f, 240f, respectZPositionLock = true)
+        val afterUnlockedSet = vm.currentProject.value.findClip(firstClip.id)!!
+        assertEquals(45f, afterUnlockedSet.baseTransform.positionX, 0.01f)
+        assertEquals(-30f, afterUnlockedSet.baseTransform.positionY, 0.01f)
+        assertEquals(240f, afterUnlockedSet.baseTransform.positionZ, 0.01f)
+
+        // Reset move mode resets position back to 0
+        vm.resetTransformPadMode(com.kidgamer0022.supernova.ui.components.TransformPadMode.MOVE)
+        val afterReset = vm.currentProject.value.findClip(firstClip.id)!!
+        assertEquals(0f, afterReset.baseTransform.positionX, 0.01f)
+        assertEquals(0f, afterReset.baseTransform.positionY, 0.01f)
+        assertEquals(0f, afterReset.baseTransform.positionZ, 0.01f)
 
         // 2. Scale Position Lock blocks pan deltas while zooming
         assertFalse(vm.isScalePositionLocked.value)
@@ -4913,7 +4928,17 @@ class MotionCutTest {
         assertEquals(0f, afterLockedZoom.baseTransform.positionY, 0.01f)
         assertEquals(1.4f, afterLockedZoom.baseTransform.scaleX, 0.01f)
 
-        // When not scaling (zoom = 1f), panning still works normally
+        // 3. Rotate Position Lock blocks pan deltas while rotating
+        assertFalse(vm.isRotatePositionLocked.value)
+        vm.toggleRotatePositionLock()
+        assertTrue(vm.isRotatePositionLocked.value)
+        vm.updateClipTransform(firstClip.id, panX = 95f, panY = 55f, zoom = 1.0f, rot = 32f)
+        val afterLockedRotate = vm.currentProject.value.findClip(firstClip.id)!!
+        assertEquals(0f, afterLockedRotate.baseTransform.positionX, 0.01f)
+        assertEquals(0f, afterLockedRotate.baseTransform.positionY, 0.01f)
+        assertEquals(32f, afterLockedRotate.baseTransform.rotation, 0.01f)
+
+        // When neither scaling nor rotating, panning still works normally
         vm.updateClipTransform(firstClip.id, panX = 60f, panY = 20f, zoom = 1.0f, rot = 0f)
         val afterPan = vm.currentProject.value.findClip(firstClip.id)!!
         assertEquals(60f, afterPan.baseTransform.positionX, 0.01f)
@@ -5085,5 +5110,173 @@ class MotionCutTest {
         assertTrue(simpleClip.size < com.kidgamer0022.supernova.ui.components.EditorDockOption.forSelectionState(true, false).size)
         assertTrue(simpleClip.contains(com.kidgamer0022.supernova.ui.components.EditorDockOption.CLIP_DELETE))
         assertEquals(com.kidgamer0022.supernova.ui.components.EditorDockOption.REMOVE_BG, simpleClip.last())
+    }
+
+    @Test
+    fun testColorGradingKeyframesEvaluateAcrossTimeAndRenderPipeline() {
+        val repo = ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+        val clip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "grade_kf_clip",
+            trackId = "",
+            title = "Graded Shot",
+            startTimeMs = 0L,
+            durationMs = 4000L
+        )
+        vm.addClip(clip)
+        vm.selectClip(clip.id)
+
+        vm.seek(0L)
+        vm.toggleKeyframeForProperty(AnimatableProperty.GRADE_EXPOSURE)
+        vm.toggleKeyframeForProperty(AnimatableProperty.GRADE_OPACITY)
+
+        vm.seek(2000L)
+        vm.updateColorGrading(
+            clip.colorGrading.copy(
+                exposure = 1.4f,
+                opacity = 0.4f
+            )
+        )
+
+        val updatedClip = vm.currentProject.value.findClip(clip.id)!!
+        assertEquals(2, updatedClip.keyframeTracks[AnimatableProperty.GRADE_EXPOSURE]?.keyframes?.size)
+        assertEquals(2, updatedClip.keyframeTracks[AnimatableProperty.GRADE_OPACITY]?.keyframes?.size)
+
+        val midGrade = com.kidgamer0022.supernova.engine.KeyframeEvaluator.evaluateColorGrading(
+            updatedClip,
+            vm.currentProject.value.masterColorGrading,
+            1000L
+        )
+        assertEquals(0.7f, midGrade.exposure, 0.05f)
+        assertEquals(0.7f, midGrade.opacity, 0.05f)
+
+        val pipeline = com.kidgamer0022.supernova.engine.gpu.HardwareRenderPipeline()
+        val midPlan = pipeline.buildFramePlan(vm.currentProject.value, 1000L)
+        val midLayer = midPlan.layers.first { it.clip.id == clip.id }
+        assertEquals(0.7f, midLayer.effectiveAlpha, 0.05f)
+    }
+
+    @Test
+    fun testCameraRigFollowsPositionZoomAndZDepthPerspective() {
+        val repo = ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+        vm.createQuickCameraClip()
+        val camClip = vm.currentProject.value.tracks.flatMap { it.clips }.first { it.type == com.kidgamer0022.supernova.model.ClipType.CAMERA }
+        assertEquals(com.kidgamer0022.supernova.model.CameraMotionPreset.STATIC, camClip.cameraConfig?.motionPreset)
+
+        // Moving Camera Rig via transform directly shifts & zooms active camera state
+        vm.selectClip(camClip.id)
+        vm.updateClipTransform(camClip.id, panX = 110f, panY = -55f, zoom = 1.5f, rot = 12f)
+        vm.adjustMoveDelta(deltaX = 0f, deltaY = 0f, deltaZ = 150f, respectZPositionLock = true)
+
+        val camCloser = com.kidgamer0022.supernova.engine.KeyframeEvaluator.evaluateActiveCameraTransform(
+            vm.currentProject.value,
+            currentTimeMs = 500L
+        )
+        assertTrue(camCloser.isActive)
+        assertEquals(110f, camCloser.panX, 0.1f)
+        assertEquals(-55f, camCloser.panY, 0.1f)
+        assertEquals(12f, camCloser.rollDegrees, 0.1f)
+        assertTrue("Expected camera zoom > 1.5 with positive Z forward push, got ${camCloser.zoom}", camCloser.zoom > 1.5f)
+
+        vm.adjustMoveDelta(deltaX = 0f, deltaY = 0f, deltaZ = -300f, respectZPositionLock = true)
+        val camFurther = com.kidgamer0022.supernova.engine.KeyframeEvaluator.evaluateActiveCameraTransform(
+            vm.currentProject.value,
+            currentTimeMs = 500L
+        )
+        assertTrue("Expected camera zoom < 1.5 with negative Z pull-back, got ${camFurther.zoom}", camFurther.zoom < 1.5f)
+    }
+
+    @Test
+    fun testMultipleStackedEffectsPreserveBlurBloomAndMotionBlur() {
+        val blurPreset = com.kidgamer0022.supernova.data.EffectCatalog.allPresets.first { it.kernel == com.kidgamer0022.supernova.model.EffectKernel.GAUSSIAN_BLUR }
+        val glowPreset = com.kidgamer0022.supernova.data.EffectCatalog.allPresets.first { it.kernel == com.kidgamer0022.supernova.model.EffectKernel.GLOW }
+        val motionPreset = com.kidgamer0022.supernova.data.EffectCatalog.allPresets.first { it.kernel == com.kidgamer0022.supernova.model.EffectKernel.MOTION_BLUR }
+
+        val repo = ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+        val clip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "multi_fx_clip",
+            trackId = "",
+            title = "Multi FX",
+            startTimeMs = 0L,
+            durationMs = 3000L
+        )
+        vm.addClip(clip)
+        vm.selectClip(clip.id)
+        vm.addEffectPreset(blurPreset)
+        vm.addEffectPreset(glowPreset)
+        vm.addEffectPreset(motionPreset)
+        vm.addEffectPreset(motionPreset)
+
+        val updated = vm.currentProject.value.findClip(clip.id)!!
+        assertEquals(4, updated.effects.size)
+
+        val mod = com.kidgamer0022.supernova.engine.EffectCompositor.evaluateClipModulation(
+            effects = updated.effects,
+            clipLocalMs = 500L,
+            globalTimeMs = 500L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1f
+        )
+        assertTrue(mod.blurPassRadiusPx > 0.6f)
+        assertTrue(mod.bloomIntensity > 0.01f)
+        assertTrue(mod.bloomRadiusPx > 2.0f)
+        assertEquals(2, mod.motionBlurPasses.size)
+    }
+
+    @Test
+    fun testDepth3dExtrudeEffectControlsEvaluationAndJsonRoundtrip() {
+        val preset = com.kidgamer0022.supernova.data.EffectCatalog.allPresets.first { it.kernel == com.kidgamer0022.supernova.model.EffectKernel.DEPTH_3D_EXTRUDE }
+        val repo = ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+        val clip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "depth_3d_clip",
+            trackId = "",
+            title = "Poster 2D",
+            startTimeMs = 0L,
+            durationMs = 3000L
+        )
+        vm.addClip(clip)
+        vm.selectClip(clip.id)
+        vm.addEffectPreset(preset)
+
+        val fx = vm.currentProject.value.findClip(clip.id)!!.effects.single()
+        val tuned = fx.copy(
+            depthTiltX = -18f,
+            depthTiltY = 26f,
+            depthExtrusion = 0.85f,
+            depthSlices = 18,
+            depthPerspective = 0.72f,
+            depthRimLight = 0.9f,
+            depthShadowStrength = 0.8f,
+            depthAutoOrbit = true
+        )
+        vm.updateEffect(tuned)
+
+        val evaluatedClip = vm.currentProject.value.findClip(clip.id)!!
+        val mod = com.kidgamer0022.supernova.engine.EffectCompositor.evaluateClipModulation(
+            effects = evaluatedClip.effects,
+            clipLocalMs = 1000L,
+            globalTimeMs = 1000L,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1f
+        )
+        assertNotNull(mod.depth3d)
+        assertTrue(mod.depth3d!!.extrusion > 0.3f)
+        assertEquals(18, mod.depth3d!!.slices)
+        assertEquals(0.72f, mod.depth3d!!.perspective, 0.01f)
+        assertTrue(mod.depth3d!!.rimLight > 0.4f)
+        assertEquals(0.8f, mod.depth3d!!.shadowStrength, 0.01f)
+
+        val encoded = com.kidgamer0022.supernova.data.local.ProjectJsonCodec.encode(vm.currentProject.value)
+        val decoded = com.kidgamer0022.supernova.data.local.ProjectJsonCodec.decode(encoded)!!
+        val decodedFx = decoded.findClip(clip.id)!!.effects.single()
+        assertEquals(-18f, decodedFx.depthTiltX, 0.01f)
+        assertEquals(26f, decodedFx.depthTiltY, 0.01f)
+        assertEquals(18, decodedFx.depthSlices)
+        assertTrue(decodedFx.depthAutoOrbit)
     }
 }

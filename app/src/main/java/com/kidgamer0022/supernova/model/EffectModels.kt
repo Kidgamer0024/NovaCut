@@ -73,7 +73,8 @@ enum class EffectKernel {
     ORTON_DIFFUSION,
     VORTEX_SWIRL,
     COMIC_INK_DOTS,
-    PRISM_BEAM;
+    PRISM_BEAM,
+    DEPTH_3D_EXTRUDE;
 
     fun toLegacyEffectType(): EffectType = when (this) {
         CHROMATIC_ABERRATION, PRISM_SHIFT, GLITCH_BLOCK, VHS_TRACKING, SOLARIZE_INVERT, VHS_CHROMA_SHIFT -> EffectType.CHROMATIC_ABERRATION
@@ -83,7 +84,7 @@ enum class EffectKernel {
         FILM_BURN, ORTON_DIFFUSION, PRISM_BEAM -> EffectType.GLOW
         MOTION_BLUR, GAUSSIAN_BLUR, RADIAL_BLUR, TILT_SHIFT, FROSTED_GLASS, FOG_MIST, EDGE_FEATHER -> EffectType.MOTION_BLUR
         WAVE_WARP, KALEIDOSCOPE, MIRROR_SPLIT, SPEED_LINES, ZOOM_PULSE,
-        TUNNEL_RINGS, LIQUID_MESH, WATER_RIPPLE, VORTEX_SWIRL -> EffectType.WAVE_WARP
+        TUNNEL_RINGS, LIQUID_MESH, WATER_RIPPLE, VORTEX_SWIRL, DEPTH_3D_EXTRUDE -> EffectType.WAVE_WARP
         FILM_GRAIN, VIGNETTE, COLOR_PULSE, DUOTONE_GRADE, SHARPEN_CLARITY,
         THERMAL_HEAT, NIGHT_VISION, OLD_FILM_SCRATCH, SHADOW_DROP, RAINDROPS -> EffectType.FILM_GRAIN
         SCANLINES, PIXELATE, HALFTONE, NEON_EDGES, GRID_MATRIX,
@@ -135,7 +136,15 @@ data class EffectPreset(
     val supportsSecondaryColor: Boolean = false,
     val defaultVariantEnabled: Boolean = false,
     val variantLabel: String = "Alt Mode",
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    val defaultDepthTiltX: Float = 18f,
+    val defaultDepthTiltY: Float = -24f,
+    val defaultDepthExtrusion: Float = 0.55f,
+    val defaultDepthSlices: Int = 12,
+    val defaultDepthPerspective: Float = 0.55f,
+    val defaultDepthShadowStrength: Float = 0.60f,
+    val defaultDepthRimLight: Float = 0.65f,
+    val defaultDepthAutoOrbit: Boolean = false
 )
 
 data class VideoEffect(
@@ -162,7 +171,15 @@ data class VideoEffect(
     val variantEnabled: Boolean = false,
     val variantLabel: String = "Alt Mode",
     val motionCurve: String = "Ease In-Out",
-    val playbackMode: String = "Loop"
+    val playbackMode: String = "Loop",
+    val depthTiltX: Float = 18f,
+    val depthTiltY: Float = -24f,
+    val depthExtrusion: Float = 0.55f,
+    val depthSlices: Int = 12,
+    val depthPerspective: Float = 0.55f,
+    val depthShadowStrength: Float = 0.60f,
+    val depthRimLight: Float = 0.65f,
+    val depthAutoOrbit: Boolean = false
 ) {
     val effectiveName: String
         get() = customName ?: type.displayName

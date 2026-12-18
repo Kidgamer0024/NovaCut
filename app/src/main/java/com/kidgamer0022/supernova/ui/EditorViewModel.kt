@@ -343,12 +343,15 @@ class EditorViewModel(
     private val _showProjectPicker = MutableStateFlow(false)
     val showProjectPicker: StateFlow<Boolean> = _showProjectPicker.asStateFlow()
 
-    // Transform Lock States (1: Scale Position Lock, 2: Z Layer Depth Lock)
+    // Transform Lock States (1: Scale Position Lock, 2: Z-Depth Position XY Lock, 3: Rotate Position Lock)
     private val _isScalePositionLocked = MutableStateFlow(false)
     val isScalePositionLocked: StateFlow<Boolean> = _isScalePositionLocked.asStateFlow()
 
-    private val _isZDepthLocked = MutableStateFlow(true)
-    val isZDepthLocked: StateFlow<Boolean> = _isZDepthLocked.asStateFlow()
+    private val _isZPositionLocked = MutableStateFlow(true)
+    val isZPositionLocked: StateFlow<Boolean> = _isZPositionLocked.asStateFlow()
+
+    private val _isRotatePositionLocked = MutableStateFlow(false)
+    val isRotatePositionLocked: StateFlow<Boolean> = _isRotatePositionLocked.asStateFlow()
 
     // Studio Light Editor Modal State
     private val _lightStudioEditingClipId = MutableStateFlow<String?>(null)
@@ -380,9 +383,6 @@ class EditorViewModel(
 
     private val _showAnimationsDialog = MutableStateFlow(false)
     val showAnimationsDialog: StateFlow<Boolean> = _showAnimationsDialog.asStateFlow()
-
-    private val _showBeatsDialog = MutableStateFlow(false)
-    val showBeatsDialog: StateFlow<Boolean> = _showBeatsDialog.asStateFlow()
 
     private val _favoriteEffectIds = MutableStateFlow<Set<String>>(emptySet())
     val favoriteEffectIds: StateFlow<Set<String>> = _favoriteEffectIds.asStateFlow()
@@ -1031,10 +1031,6 @@ class EditorViewModel(
         _showAnimationsDialog.value = show
     }
 
-    fun setShowBeatsDialog(show: Boolean) {
-        _showBeatsDialog.value = show
-    }
-
     fun toggleFavoriteEffect(presetId: String) {
         val cur = _favoriteEffectIds.value
         _favoriteEffectIds.value = if (cur.contains(presetId)) cur - presetId else cur + presetId
@@ -1219,32 +1215,52 @@ class EditorViewModel(
         _isScalePositionLocked.value = locked
     }
 
-    fun toggleZDepthLock() {
-        val next = !_isZDepthLocked.value
-        _isZDepthLocked.value = next
+    fun toggleZPositionLock() {
+        val next = !_isZPositionLocked.value
+        _isZPositionLocked.value = next
         _undoToastMessage.value = if (next) {
-            "Z layer depth locked"
+            "Position locked during Z depth adjustment"
         } else {
-            "Z layer depth unlocked"
+            "Position unlocked during Z depth adjustment"
         }
     }
 
-    fun setZDepthLocked(locked: Boolean) {
-        _isZDepthLocked.value = locked
+    fun setZPositionLocked(locked: Boolean) {
+        _isZPositionLocked.value = locked
     }
 
-    fun setMovePosition(posX: Float, posY: Float, posZ: Float? = null, respectZLock: Boolean = false) {
-        val clipId = resolveTargetClipId() ?: return
-        _selectedClipId.value = clipId
-        val safeZ = if (respectZLock && _isZDepthLocked.value) null else posZ
-        repository.setMoveValues(clipId, playbackEngine.currentTimeMs.value, posX, posY, safeZ)
+    fun toggleRotatePositionLock() {
+        val next = !_isRotatePositionLocked.value
+        _isRotatePositionLocked.value = next
+        _undoToastMessage.value = if (next) {
+            "Position locked during rotation"
+        } else {
+            "Position unlocked during rotation"
+        }
     }
 
-    fun adjustMoveDelta(deltaX: Float, deltaY: Float, deltaZ: Float? = null, respectZLock: Boolean = false) {
+    fun setRotatePositionLocked(locked: Boolean) {
+        _isRotatePositionLocked.value = locked
+    }
+
+    fun setMovePosition(posX: Float, posY: Float, posZ: Float? = null, respectZPositionLock: Boolean = false) {
         val clipId = resolveTargetClipId() ?: return
         _selectedClipId.value = clipId
-        val safeDeltaZ = if (respectZLock && _isZDepthLocked.value) null else deltaZ
-        repository.adjustMoveDelta(clipId, playbackEngine.currentTimeMs.value, deltaX, deltaY, safeDeltaZ)
+        val curTime = playbackEngine.currentTimeMs.value
+        val curEval = currentProject.value.findClip(clipId)?.let { KeyframeEvaluator.evaluateClipTransform(it, curTime) }
+        val lockXy = respectZPositionLock && _isZPositionLocked.value && posZ != null
+        val effX = if (lockXy && curEval != null) curEval.positionX else posX
+        val effY = if (lockXy && curEval != null) curEval.positionY else posY
+        repository.setMoveValues(clipId, curTime, effX, effY, posZ)
+    }
+
+    fun adjustMoveDelta(deltaX: Float, deltaY: Float, deltaZ: Float? = null, respectZPositionLock: Boolean = false) {
+        val clipId = resolveTargetClipId() ?: return
+        _selectedClipId.value = clipId
+        val lockXy = respectZPositionLock && _isZPositionLocked.value && deltaZ != null && kotlin.math.abs(deltaZ) > 0.001f
+        val effDx = if (lockXy) 0f else deltaX
+        val effDy = if (lockXy) 0f else deltaY
+        repository.adjustMoveDelta(clipId, playbackEngine.currentTimeMs.value, effDx, effDy, deltaZ)
     }
 
     fun setRotationValue(degrees: Float) {
@@ -1344,15 +1360,14 @@ class EditorViewModel(
         }
     }
 
-    fun resetTransformPadMode(mode: com.kidgamer0022.supernova.ui.components.TransformPadMode, respectZLock: Boolean = false) {
+    fun resetTransformPadMode(mode: com.kidgamer0022.supernova.ui.components.TransformPadMode) {
         val clipId = resolveTargetClipId() ?: return
         _selectedClipId.value = clipId
         val curTime = playbackEngine.currentTimeMs.value
         when (mode) {
             com.kidgamer0022.supernova.ui.components.TransformPadMode.MOVE -> {
-                val resetZ = if (respectZLock && _isZDepthLocked.value) null else 0f
-                repository.setMoveValues(clipId, curTime, 0f, 0f, resetZ)
-                _undoToastMessage.value = if (resetZ == null) "Reset Move (X, Y) • Z Locked" else "Reset Move (X, Y, Z)"
+                repository.setMoveValues(clipId, curTime, 0f, 0f, 0f)
+                _undoToastMessage.value = "Reset Move (X, Y, Z)"
             }
             com.kidgamer0022.supernova.ui.components.TransformPadMode.ROTATE -> {
                 repository.setKeyframeValue(clipId, AnimatableProperty.ROTATION, curTime, 0f)
@@ -1443,11 +1458,13 @@ class EditorViewModel(
     fun updateClipTransform(clipId: String, panX: Float, panY: Float, zoom: Float, rot: Float) {
         val curTime = playbackEngine.currentTimeMs.value
         val lockPosDuringScale = _isScalePositionLocked.value && kotlin.math.abs(zoom - 1f) > 0.002f
+        val lockPosDuringRotate = _isRotatePositionLocked.value && kotlin.math.abs(rot) > 0.05f
+        val lockPosition = lockPosDuringScale || lockPosDuringRotate
         repository.updateClipTransformByDelta(
             clipId = clipId,
             playheadTimeMs = curTime,
-            panDeltaX = if (lockPosDuringScale) 0f else panX,
-            panDeltaY = if (lockPosDuringScale) 0f else panY,
+            panDeltaX = if (lockPosition) 0f else panX,
+            panDeltaY = if (lockPosition) 0f else panY,
             zoomFactor = zoom,
             rotationDelta = rot
         )
@@ -1468,14 +1485,7 @@ class EditorViewModel(
 
     fun updateColorGrading(grading: ColorGradingSettings) {
         val clipId = _selectedClipId.value
-        if (clipId != null) {
-            repository.updateClip(clipId, "Color Grade Clip", coalesceIntervalMs = 250L) { clip ->
-                clip.copy(colorGrading = grading)
-            }
-        } else {
-            val cur = currentProject.value
-            repository.updateCurrentProject(cur.copy(masterColorGrading = grading), "Master Color Grade")
-        }
+        repository.setColorGradingSettings(clipId, grading, playbackEngine.currentTimeMs.value)
     }
 
     fun addEffect(type: EffectType) {
@@ -1507,7 +1517,15 @@ class EditorViewModel(
             secondaryColorHex = preset.defaultSecondaryColorHex,
             supportsSecondaryColor = preset.supportsSecondaryColor,
             variantEnabled = preset.defaultVariantEnabled,
-            variantLabel = preset.variantLabel
+            variantLabel = preset.variantLabel,
+            depthTiltX = preset.defaultDepthTiltX,
+            depthTiltY = preset.defaultDepthTiltY,
+            depthExtrusion = preset.defaultDepthExtrusion,
+            depthSlices = preset.defaultDepthSlices,
+            depthPerspective = preset.defaultDepthPerspective,
+            depthShadowStrength = preset.defaultDepthShadowStrength,
+            depthRimLight = preset.defaultDepthRimLight,
+            depthAutoOrbit = preset.defaultDepthAutoOrbit
         )
         val clipId = resolveTargetClipId()
         if (clipId != null) {
@@ -2455,7 +2473,9 @@ class EditorViewModel(
             colorHex = 0xFF38BDF8,
             startTimeMs = start,
             durationMs = dur,
-            cameraConfig = com.kidgamer0022.supernova.model.CameraConfig()
+            cameraConfig = com.kidgamer0022.supernova.model.CameraConfig(
+                motionPreset = com.kidgamer0022.supernova.model.CameraMotionPreset.STATIC
+            )
         )
         addClip(camClip)
         _undoToastMessage.value = "Added Camera Rig"

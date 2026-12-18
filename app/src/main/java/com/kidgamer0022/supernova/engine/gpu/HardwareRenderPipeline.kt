@@ -228,11 +228,11 @@ class HardwareRenderPipeline {
                 TransitionType.WHIP_PAN -> (trProg * 1.4f).coerceIn(0.25f, 1f)
                 else -> 1f
             }
-            val clipGrading = if (clip.colorGrading != defaultGrading) {
-                clip.colorGrading
-            } else {
-                project.masterColorGrading
-            }
+            val clipGrading = KeyframeEvaluator.evaluateColorGrading(
+                clip = clip,
+                masterFallback = project.masterColorGrading,
+                currentTimeMs = currentTimeMs
+            )
             val effAlpha = (transform.opacity * trAlpha * clipGrading.opacity.coerceIn(0f, 1f)).coerceIn(0f, 1f)
 
             // Alpha culling: skip completely transparent non-selected non-null layers

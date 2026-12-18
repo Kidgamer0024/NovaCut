@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -31,12 +32,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +52,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -401,14 +406,16 @@ fun EffectLibraryDialog(
                                 .padding(24.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Tune,
                                     contentDescription = null,
                                     tint = palette.textMuted,
                                     modifier = Modifier.size(36.dp)
                                 )
-                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "No effects applied to this clip yet",
                                     color = palette.textPrimary,
@@ -416,35 +423,84 @@ fun EffectLibraryDialog(
                                     fontSize = 14.sp
                                 )
                                 Text(
-                                    text = "Pick any category tab above to add an effect",
+                                    text = "Browse the catalog to stack 1 or more effects",
                                     color = palette.textMuted,
                                     fontSize = 11.sp
                                 )
+                                Button(
+                                    onClick = { showAppliedOnly = false },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.accentPrimary,
+                                        contentColor = palette.onAccentPrimary
+                                    ),
+                                    shape = uiConfig.buttonShape,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("fx_add_another_button")
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Browse & Add Effects", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
                             }
                         }
                     } else {
-                        LazyColumn(
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .testTag("fx_applied_list"),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            itemsIndexed(activeEffects, key = { _, fx -> fx.id }) { idx, fx ->
-                                EffectCard(
-                                    effect = fx,
-                                    onUpdate = onUpdateEffect,
-                                    onDelete = { onDeleteEffect(fx.id) },
-                                    canMoveUp = idx > 0,
-                                    canMoveDown = idx < activeEffects.lastIndex,
-                                    onMoveOrder = onMoveEffectOrder?.let { mover -> { up -> mover(fx.id, up) } },
-                                    clipDurationMs = clipDurationMs,
-                                    clipPlayheadOffsetMs = clipPlayheadOffsetMs,
-                                    onMoveWindow = onMoveEffectWindow?.let { mover ->
-                                        { startMs, durMs -> mover(fx.id, startMs, durMs) }
-                                    }
+                            Button(
+                                onClick = { showAppliedOnly = false },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accentContainer,
+                                    contentColor = palette.onAccentContainer
+                                ),
+                                border = BorderStroke(strokeWidth, palette.accentPrimary),
+                                shape = uiConfig.buttonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("fx_add_another_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Add another effect",
+                                    tint = palette.accentPrimary,
+                                    modifier = Modifier.size(16.dp)
                                 )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Add Another Effect (${activeEffects.size} stacked)",
+                                    color = palette.accentPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .testTag("fx_applied_list"),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                itemsIndexed(activeEffects, key = { _, fx -> fx.id }) { idx, fx ->
+                                    EffectCard(
+                                        effect = fx,
+                                        onUpdate = onUpdateEffect,
+                                        onDelete = { onDeleteEffect(fx.id) },
+                                        canMoveUp = idx > 0,
+                                        canMoveDown = idx < activeEffects.lastIndex,
+                                        onMoveOrder = onMoveEffectOrder?.let { mover -> { up -> mover(fx.id, up) } },
+                                        clipDurationMs = clipDurationMs,
+                                        clipPlayheadOffsetMs = clipPlayheadOffsetMs,
+                                        onMoveWindow = onMoveEffectWindow?.let { mover ->
+                                            { startMs, durMs -> mover(fx.id, startMs, durMs) }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -488,9 +544,13 @@ fun EffectLibraryDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(filteredPresets, key = { it.id }) { preset ->
+                            val appliedCount = activeEffects.count {
+                                it.presetId == preset.id || it.effectiveName == preset.name
+                            }
                             EffectPresetCard(
                                 preset = preset,
                                 isFavorite = favoriteIds.contains(preset.id),
+                                appliedCount = appliedCount,
                                 onToggleFavorite = { onToggleFavorite(preset.id) },
                                 onClick = {
                                     onSelectEffect(preset)
@@ -509,6 +569,7 @@ fun EffectLibraryDialog(
 private fun EffectPresetCard(
     preset: EffectPreset,
     isFavorite: Boolean,
+    appliedCount: Int = 0,
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -524,7 +585,7 @@ private fun EffectPresetCard(
             .testTag("fx_preset_${preset.id}"),
         color = palette.cardBg,
         shape = uiConfig.cardShape,
-        border = BorderStroke(strokeWidth, categoryColor.copy(alpha = 0.36f))
+        border = BorderStroke(strokeWidth, if (appliedCount > 0) palette.accentPrimary.copy(alpha = 0.72f) else categoryColor.copy(alpha = 0.36f))
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Row(
@@ -532,24 +593,45 @@ private fun EffectPresetCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = categoryColor.copy(alpha = 0.18f),
-                    shape = uiConfig.chipShape
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text(
-                        text = preset.category.uppercase(),
-                        color = categoryColor,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+                    Surface(
+                        color = categoryColor.copy(alpha = 0.18f),
+                        shape = uiConfig.chipShape
+                    ) {
+                        Text(
+                            text = preset.category.uppercase(),
+                            color = categoryColor,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (appliedCount > 0) {
+                        Surface(
+                            color = palette.accentContainer,
+                            shape = uiConfig.chipShape,
+                            border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = "Added ×$appliedCount",
+                                color = palette.accentPrimary,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                 }
 
                 IconButton(
                     onClick = onToggleFavorite,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
@@ -1073,6 +1155,35 @@ internal fun EffectLivePreviewCanvas(
                     if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
                 }
                 drawPath(wavePath, brush = Brush.horizontalGradient(listOf(primary, secondary, primary)), style = Stroke(width = 3.dp.toPx()))
+            }
+
+            EffectKernel.DEPTH_3D_EXTRUDE -> {
+                drawRect(Color(0xFF0B1020))
+                val cardW = w * 0.56f
+                val cardH = h * 0.58f
+                val baseX = cx - cardW * 0.5f
+                val baseY = cy - cardH * 0.5f
+                val shiftX = sin(rad * 0.8f) * w * 0.06f
+                val shiftY = cos(rad * 0.8f) * h * 0.05f
+                for (layer in 5 downTo 1) {
+                    val frac = layer / 5f
+                    drawRect(
+                        color = secondary.copy(alpha = 0.18f + (1f - frac) * 0.25f),
+                        topLeft = Offset(baseX + shiftX * layer * 0.45f, baseY + shiftY * layer * 0.45f),
+                        size = Size(cardW, cardH)
+                    )
+                }
+                drawRect(
+                    brush = Brush.linearGradient(listOf(primary.copy(alpha = 0.45f), secondary.copy(alpha = 0.35f))),
+                    topLeft = Offset(baseX, baseY),
+                    size = Size(cardW, cardH)
+                )
+                drawRect(
+                    color = primary,
+                    topLeft = Offset(baseX, baseY),
+                    size = Size(cardW, cardH),
+                    style = Stroke(width = 1.8.dp.toPx())
+                )
             }
 
             else -> {

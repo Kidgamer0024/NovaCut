@@ -87,7 +87,6 @@ enum class EditorDockOption(
     CLIP_EFFECTS("clip_effects", clipSelectedOnly = true),
     CLIP_DELETE("clip_delete", clipSelectedOnly = true),
     CLIP_SPEED("clip_speed", clipSelectedOnly = true),
-    CLIP_BEATS("clip_beats", clipSelectedOnly = true),
     CLIP_CROP("clip_crop", clipSelectedOnly = true),
     CLIP_DUPLICATE("clip_duplicate", clipSelectedOnly = true),
     CLIP_REPLACE("clip_replace", clipSelectedOnly = true),
@@ -123,7 +122,6 @@ enum class EditorDockOption(
             CLIP_EFFECTS,
             CLIP_DELETE,
             CLIP_SPEED,
-            CLIP_BEATS,
             CLIP_CROP,
             CLIP_DUPLICATE,
             CLIP_REPLACE,
@@ -441,16 +439,6 @@ fun EditorBottomBar(
                                 onClick = { onOptionClick(option) }
                             ) { glyphColor ->
                                 ClipSpeedGlyph(color = glyphColor, modifier = Modifier.size(22.dp))
-                            }
-                        }
-                        EditorDockOption.CLIP_BEATS -> {
-                            CustomGlyphDockItem(
-                                tag = option.tag,
-                                label = stringResource(R.string.dock_clip_beats),
-                                tint = dockIconSlate,
-                                onClick = { onOptionClick(option) }
-                            ) { glyphColor ->
-                                ClipBeatsGlyph(color = glyphColor, modifier = Modifier.size(22.dp))
                             }
                         }
                         EditorDockOption.CLIP_CROP -> {

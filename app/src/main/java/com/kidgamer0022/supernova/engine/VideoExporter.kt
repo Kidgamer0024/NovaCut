@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
+import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -432,11 +433,11 @@ object VideoExporter {
             val rot = transform.rotation + fxMod.rotationDeg
             val skewTanX = kotlin.math.tan(Math.toRadians((transform.skewX + fxMod.skewXDeg).toDouble())).toFloat()
             val skewTanY = kotlin.math.tan(Math.toRadians(transform.skewY.toDouble())).toFloat()
-            val clipGrading = if (clip.colorGrading != com.kidgamer0022.supernova.model.ColorGradingSettings()) {
-                clip.colorGrading
-            } else {
-                project.masterColorGrading
-            }
+            val clipGrading = KeyframeEvaluator.evaluateColorGrading(
+                clip = clip,
+                masterFallback = project.masterColorGrading,
+                currentTimeMs = timeMs
+            )
             val opacity = (baseOpacity * trAlpha * clipGrading.opacity.coerceIn(0f, 1f)).coerceIn(0f, 1f)
 
             val baseCm = ColorGradingCompositor.createColorMatrix(clipGrading).values
@@ -666,9 +667,120 @@ object VideoExporter {
                 if (!applyModulations) {
                     drawClipRaw(passOpacity)
                 } else {
-                    val hasBlur = fxMod.blurPassRadiusPx > 0.6f && fxMod.bloomIntensity <= 0.01f
+                    val d3d = fxMod.depth3d
+                    val cam3d = if (d3d != null) Camera() else null
+                    val mat3d = if (d3d != null) Matrix() else null
+                    val refDim3d = max(clipBoundW, clipBoundH).coerceAtLeast(120f)
+
+                    fun drawWithDepthIfActive(subAlpha: Float, overrideFilter: ColorMatrixColorFilter = colorFilter) {
+                        if (d3d == null || cam3d == null || mat3d == null) {
+                            drawClipRaw(subAlpha, overrideFilter)
+                            return
+                        }
+                        val camDistInches = -(refDim3d / 72f) * (2.6f - d3d.perspective * 1.85f).coerceIn(0.65f, 3.0f)
+                        val depthPx = min(clipBoundW, clipBoundH) * 0.16f * d3d.extrusion
+                        val sliceCount = d3d.slices.coerceIn(4, 28)
+                        val sideR = ((d3d.sideColorHex shr 16) and 0xFFL) / 255f
+                        val sideG = ((d3d.sideColorHex shr 8) and 0xFFL) / 255f
+                        val sideB = (d3d.sideColorHex and 0xFFL) / 255f
+                        val rimR = ((d3d.primaryColorHex shr 16) and 0xFFL) / 255f
+                        val rimG = ((d3d.primaryColorHex shr 8) and 0xFFL) / 255f
+                        val rimB = (d3d.primaryColorHex and 0xFFL) / 255f
+
+                        fun concat3dAtZ(zPx: Float, extraTx: Float = 0f, extraTy: Float = 0f) {
+                            cam3d.save()
+                            cam3d.setLocation(0f, 0f, camDistInches)
+                            cam3d.rotateX(d3d.tiltXDeg)
+                            cam3d.rotateY(d3d.tiltYDeg)
+                            cam3d.translate(extraTx, -extraTy, zPx)
+                            cam3d.getMatrix(mat3d)
+                            cam3d.restore()
+                            canvas.concat(mat3d)
+                        }
+
+                        // 1. Cast Drop Shadow behind extruded 3D object
+                        if (d3d.shadowStrength > 0.02f) {
+                            val shadowMat = floatArrayOf(
+                                0f, 0f, 0f, 0f, 0f,
+                                0f, 0f, 0f, 0f, 0f,
+                                0f, 0f, 0f, 0f, 0f,
+                                0f, 0f, 0f, 1f, 0f
+                            )
+                            val shadowFilter = ColorMatrixColorFilter(ColorMatrix(shadowMat))
+                            val shAlpha = (subAlpha * d3d.shadowStrength * 0.42f).coerceIn(0f, 0.72f)
+                            canvas.save()
+                            concat3dAtZ(depthPx + 18f * scaleRef, extraTx = d3d.tiltYDeg * 0.35f * scaleRef, extraTy = 12f * scaleRef)
+                            drawClipRaw(shAlpha, shadowFilter)
+                            canvas.restore()
+                        }
+
+                        // 2. Back-to-front solid extrusion slices
+                        for (s in sliceCount downTo 1) {
+                            val frac = s.toFloat() / sliceCount.toFloat()
+                            val zPx = frac * depthPx
+                            val shade = (1f - 0.52f * frac).coerceIn(0.24f, 1f)
+                            val tintMix = (0.58f * frac).coerceIn(0f, 0.72f)
+                            val rGain = shade * ((1f - tintMix) + sideR * tintMix * 1.15f)
+                            val gGain = shade * ((1f - tintMix) + sideG * tintMix * 1.15f)
+                            val bGain = shade * ((1f - tintMix) + sideB * tintMix * 1.15f)
+                            val sideCm = floatArrayOf(
+                                rGain, 0f, 0f, 0f, sideR * 42f * tintMix,
+                                0f, gGain, 0f, 0f, sideG * 42f * tintMix,
+                                0f, 0f, bGain, 0f, sideB * 42f * tintMix,
+                                0f, 0f, 0f, 1f, 0f
+                            )
+                            val sliceCm = EffectCompositor.combineColorMatrices(combinedCm, sideCm) ?: sideCm
+                            val sliceFilter = ColorMatrixColorFilter(ColorMatrix(sliceCm))
+                            val sliceAlpha = (subAlpha * (0.88f - 0.25f * frac)).coerceIn(0.15f, 1f)
+                            canvas.save()
+                            concat3dAtZ(zPx)
+                            drawClipRaw(sliceAlpha, sliceFilter)
+                            canvas.restore()
+                        }
+
+                        // 3. Rim Edge Specular Glow just behind front face
+                        if (d3d.rimLight > 0.04f) {
+                            val rimMat = floatArrayOf(
+                                0.35f, 0f, 0f, 0f, rimR * 210f * d3d.rimLight,
+                                0f, 0.35f, 0f, 0f, rimG * 210f * d3d.rimLight,
+                                0f, 0f, 0.35f, 0f, rimB * 210f * d3d.rimLight,
+                                0f, 0f, 0f, 1f, 0f
+                            )
+                            val rimFilter = ColorMatrixColorFilter(ColorMatrix(rimMat))
+                            val rimAlpha = (subAlpha * d3d.rimLight * 0.65f).coerceIn(0f, 0.85f)
+                            canvas.save()
+                            concat3dAtZ(1.5f * scaleRef)
+                            canvas.scale(1.018f, 1.018f)
+                            drawClipRaw(rimAlpha, rimFilter)
+                            canvas.restore()
+                        }
+
+                        // 4. Front Hero Face
+                        canvas.save()
+                        concat3dAtZ(0f)
+                        drawClipRaw(subAlpha, overrideFilter)
+                        if (d3d.wireBevel) {
+                            val wirePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                style = Paint.Style.STROKE
+                                strokeWidth = 2.2f * scaleRef
+                                color = d3d.primaryColorHex.toInt()
+                                alpha = (subAlpha * 215f).roundToInt().coerceIn(0, 255)
+                            }
+                            canvas.drawRect(-clipBoundW / 2f, -clipBoundH / 2f, clipBoundW / 2f, clipBoundH / 2f, wirePaint)
+                        }
+                        canvas.restore()
+                    }
+
+                    val hasBlur = fxMod.blurPassRadiusPx > 0.6f
                     val hasBloom = fxMod.bloomIntensity > 0.01f
-                    val hasMotion = fxMod.motionBlurDistancePx > 0.6f
+                    val motionPasses = if (fxMod.motionBlurPasses.isNotEmpty()) {
+                        fxMod.motionBlurPasses
+                    } else if (fxMod.motionBlurDistancePx > 0.6f) {
+                        listOf(MotionBlurPassSpec(fxMod.motionBlurAngleRad, fxMod.motionBlurDistancePx))
+                    } else {
+                        emptyList()
+                    }
+                    val hasMotion = motionPasses.isNotEmpty()
                     val hasRadial = fxMod.radialBlurZoomStrength > 0.005f
                     val hasRgbSplit = fxMod.rgbSplitPx > 0.5f
 
@@ -677,7 +789,7 @@ object VideoExporter {
                         hasMotion || hasRadial -> (passOpacity * 0.64f).coerceIn(0.20f, 0.90f)
                         else -> passOpacity
                     }
-                    drawClipRaw(coreAlpha)
+                    drawWithDepthIfActive(coreAlpha)
 
                     if (hasBlur) {
                         val tapOuter = (passOpacity * 0.135f).coerceIn(0.03f, 0.24f)
@@ -688,14 +800,14 @@ object VideoExporter {
                             val ang = k * (PI / 4.0)
                             canvas.save()
                             canvas.translate((cos(ang) * rOuter).toFloat(), (sin(ang) * rOuter).toFloat())
-                            drawClipRaw(tapOuter)
+                            drawWithDepthIfActive(tapOuter)
                             canvas.restore()
                         }
                         for (k in 0 until 4) {
                             val ang = k * (PI / 2.0) + (PI / 4.0)
                             canvas.save()
                             canvas.translate((cos(ang) * rInner).toFloat(), (sin(ang) * rInner).toFloat())
-                            drawClipRaw(tapInner)
+                            drawWithDepthIfActive(tapInner)
                             canvas.restore()
                         }
                     }
@@ -711,27 +823,29 @@ object VideoExporter {
                         }
                         val bloomLayerId = canvas.saveLayer(-clipBoundW, -clipBoundH, clipBoundW, clipBoundH, bloomPaint)
                         val tapAlpha = (passOpacity * fxMod.bloomIntensity * 0.16f).coerceIn(0.03f, 0.28f)
-                        val rBloom = fxMod.blurPassRadiusPx.coerceAtLeast(3f)
+                        val rBloom = fxMod.bloomRadiusPx.coerceAtLeast(3f)
                         for (k in 0 until 6) {
                             val ang = k * (PI / 3.0)
                             canvas.save()
                             canvas.translate((cos(ang) * rBloom).toFloat(), (sin(ang) * rBloom).toFloat())
-                            drawClipRaw(tapAlpha)
+                            drawWithDepthIfActive(tapAlpha)
                             canvas.restore()
                         }
                         canvas.restoreToCount(bloomLayerId)
                     }
 
                     if (hasMotion) {
-                        val dirX = cos(fxMod.motionBlurAngleRad)
-                        val dirY = sin(fxMod.motionBlurAngleRad)
                         val weights = floatArrayOf(-1.0f, -0.5f, 0.5f, 1.0f)
-                        val ghostAlpha = (passOpacity * 0.22f).coerceIn(0.04f, 0.42f)
-                        for (w in weights) {
-                            canvas.save()
-                            canvas.translate(dirX * fxMod.motionBlurDistancePx * w, dirY * fxMod.motionBlurDistancePx * w)
-                            drawClipRaw(ghostAlpha)
-                            canvas.restore()
+                        val ghostAlpha = (passOpacity * (0.22f / motionPasses.size.coerceAtLeast(1))).coerceIn(0.04f, 0.42f)
+                        for (mPass in motionPasses) {
+                            val dirX = cos(mPass.angleRad)
+                            val dirY = sin(mPass.angleRad)
+                            for (w in weights) {
+                                canvas.save()
+                                canvas.translate(dirX * mPass.distancePx * w, dirY * mPass.distancePx * w)
+                                drawWithDepthIfActive(ghostAlpha)
+                                canvas.restore()
+                            }
                         }
                     }
 
@@ -1613,8 +1727,9 @@ object VideoExporter {
                     }
                     canvas.drawRect(-canvasW / 2f, -canvasH / 2f, canvasW / 2f, canvasH / 2f, p)
                 }
-                EffectKernel.ZOOM_PULSE -> {
-                    // Handled directly via EffectCompositor clip scale + beat optical dispersion.
+                EffectKernel.ZOOM_PULSE,
+                EffectKernel.DEPTH_3D_EXTRUDE -> {
+                    // Handled directly via EffectCompositor clip scale / 3D perspective extrusion.
                 }
                 EffectKernel.SOLARIZE_INVERT -> {
                     if (altMode) {

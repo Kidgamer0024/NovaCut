@@ -19,16 +19,30 @@ enum class AnimatableProperty(val displayName: String, val unit: String, val def
     ROTATION_Z_3D("3D Roll Z", "°", 0f, -360f, 360f),
     DEPTH_Z_3D("3D Depth Z", "z", 0f, -2.5f, 2.5f),
     EXTRUSION_3D("3D Extrude", "d", 0.40f, 0.05f, 1.5f),
-    FOV_3D("Camera FOV", "°", 45f, 20f, 110f);
+    FOV_3D("Camera FOV", "°", 45f, 20f, 110f),
+    GRADE_OPACITY("Grade Opacity", "%", 1.0f, 0.0f, 1.0f),
+    GRADE_EXPOSURE("Exposure", "EV", 0.0f, -2.0f, 2.0f),
+    GRADE_CONTRAST("Contrast", "x", 1.0f, 0.5f, 2.0f),
+    GRADE_SATURATION("Saturation", "x", 1.0f, 0.0f, 2.0f),
+    GRADE_TEMPERATURE("Temperature", "", 0.0f, -100f, 100f),
+    GRADE_TINT("Tint", "", 0.0f, -100f, 100f),
+    GRADE_SHADOWS("Shadows", "", 0.0f, -100f, 100f),
+    GRADE_VIGNETTE("Vignette", "%", 0.0f, 0.0f, 100f),
+    GRADE_LUT_INTENSITY("LUT Intensity", "%", 1.0f, 0.0f, 1.0f);
 
     fun sanitizeValue(raw: Float): Float {
         if (!raw.isFinite()) return defaultValue
         return when (this) {
-            OPACITY -> raw.coerceIn(0f, 1f)
+            OPACITY, GRADE_OPACITY, GRADE_LUT_INTENSITY -> raw.coerceIn(0f, 1f)
             SCALE, SCALE_Y -> raw.coerceAtLeast(0.001f)
             SKEW_X, SKEW_Y -> raw.coerceIn(-89f, 89f)
             EXTRUSION_3D -> raw.coerceAtLeast(0.01f)
             FOV_3D -> raw.coerceIn(5f, 175f)
+            GRADE_EXPOSURE -> raw.coerceIn(-2.0f, 2.0f)
+            GRADE_CONTRAST -> raw.coerceIn(0.5f, 2.0f)
+            GRADE_SATURATION -> raw.coerceIn(0.0f, 2.0f)
+            GRADE_TEMPERATURE, GRADE_TINT, GRADE_SHADOWS -> raw.coerceIn(-100f, 100f)
+            GRADE_VIGNETTE -> raw.coerceIn(0f, 100f)
             else -> raw
         }
     }
