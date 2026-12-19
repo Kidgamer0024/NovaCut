@@ -60,6 +60,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asAndroidColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -69,6 +71,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import com.kidgamer0022.supernova.engine.PixelEffectEngine
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
@@ -103,6 +106,7 @@ import com.kidgamer0022.supernova.model.CameraMotionPreset
 import com.kidgamer0022.supernova.model.ClipBlendMode
 import com.kidgamer0022.supernova.model.ClipItem
 import com.kidgamer0022.supernova.model.ClipType
+import com.kidgamer0022.supernova.model.EffectKernel
 import com.kidgamer0022.supernova.model.LightConfig
 import com.kidgamer0022.supernova.model.LightType
 import com.kidgamer0022.supernova.model.MaskShapeType
@@ -1669,7 +1673,9 @@ private fun DrawScope.drawModulatedClipLayerContent(
         fun DrawScope.drawSliceRaw(
             subAlpha: Float,
             overrideFilter: ColorFilter = clipColorFilter,
-            overrideMatrix: FloatArray? = null
+            overrideMatrix: FloatArray? = null,
+            blurRadiusOverridePx: Float = 0f,
+            applyEdgePass: Boolean = true
         ) {
             val needsSliceVectorLayer = overrideMatrix != null &&
                 clip.type != ClipType.VIDEO_SAMPLE &&
@@ -1698,7 +1704,10 @@ private fun DrawScope.drawModulatedClipLayerContent(
                         transform = transform.copy(opacity = subAlpha),
                         textMeasurer = textMeasurer,
                         textLayoutCache = textLayoutCache,
-                        useProxies = useProxies
+                        useProxies = useProxies,
+                        modulation = modulation,
+                        blurRadiusOverridePx = blurRadiusOverridePx,
+                        applyEdgePass = applyEdgePass
                     )
                 } finally {
                     drawContext.canvas.restore()
@@ -1718,7 +1727,10 @@ private fun DrawScope.drawModulatedClipLayerContent(
                     transform = transform.copy(opacity = subAlpha),
                     textMeasurer = textMeasurer,
                     textLayoutCache = textLayoutCache,
-                    useProxies = useProxies
+                    useProxies = useProxies,
+                    modulation = modulation,
+                    blurRadiusOverridePx = blurRadiusOverridePx,
+                    applyEdgePass = applyEdgePass
                 )
             }
         }
@@ -1726,10 +1738,12 @@ private fun DrawScope.drawModulatedClipLayerContent(
         fun DrawScope.drawWithDepthIfActive(
             subAlpha: Float,
             overrideFilter: ColorFilter = clipColorFilter,
-            overrideMatrix: FloatArray? = null
+            overrideMatrix: FloatArray? = null,
+            blurRadiusOverridePx: Float = 0f,
+            applyEdgePass: Boolean = true
         ) {
             if (d3d == null) {
-                drawSliceRaw(subAlpha, overrideFilter, overrideMatrix)
+                drawSliceRaw(subAlpha, overrideFilter, overrideMatrix, blurRadiusOverridePx, applyEdgePass)
                 return
             }
 
@@ -1834,6 +1848,7 @@ private fun DrawScope.drawModulatedClipLayerContent(
             drawContext.canvas.nativeCanvas.restore()
         }
 
+        val isBitmapMedia = clip.type == ClipType.VIDEO_SAMPLE
         val hasBlur = modulation.blurPassRadiusPx > 0.6f
         val hasBloom = modulation.bloomIntensity > 0.01f
         val motionPasses = if (modulation.motionBlurPasses.isNotEmpty()) {
@@ -1847,9 +1862,13 @@ private fun DrawScope.drawModulatedClipLayerContent(
         val hasRadial = modulation.radialBlurZoomStrength > 0.005f
         val hasRgbSplit = modulation.rgbSplitPx > 0.5f
 
+        val useBitmapPyramidBlur = hasBlur && isBitmapMedia && modulation.blurKernelMode != null
+        val coreBlurRadiusPx = if (useBitmapPyramidBlur) modulation.blurPassRadiusPx else 0f
         val coreAlpha = when {
-            hasBlur -> (baseOpacity * 0.34f).coerceIn(0.10f, 0.72f)
-            hasMotion || hasRadial -> (baseOpacity * 0.64f).coerceIn(0.20f, 0.90f)
+            useBitmapPyramidBlur -> baseOpacity
+            hasBlur -> (baseOpacity * 0.28f).coerceIn(0.08f, 0.65f)
+            hasMotion || hasRadial -> (baseOpacity * 0.56f).coerceIn(0.18f, 0.85f)
+            hasRgbSplit && modulation.rgbSplitPx > 3.5f -> (baseOpacity * 0.72f).coerceIn(0.32f, 0.92f)
             else -> baseOpacity
         }
 
@@ -1872,78 +1891,280 @@ private fun DrawScope.drawModulatedClipLayerContent(
                 translate(left = inst.offsetX, top = inst.offsetY) {
                     rotate(degrees = inst.rotationDeg, pivot = Offset.Zero) {
                         scale(scaleX = inst.scaleX, scaleY = inst.scaleY, pivot = Offset.Zero) {
-                            drawWithDepthIfActive(mirrorAlpha, mirrorFilter, mirrorCm)
+                            drawWithDepthIfActive(mirrorAlpha, mirrorFilter, mirrorCm, coreBlurRadiusPx)
                         }
                     }
                 }
             }
         }
 
-        // 1. Core clip pass
-        drawWithDepthIfActive(coreAlpha, clipColorFilter)
-
-        // 2. Real Optical Multi-Tap Blur (Gaussian / Frosted Glass / Tilt-Shift)
-        if (hasBlur) {
-            val tapAlphaOuter = (baseOpacity * 0.135f).coerceIn(0.03f, 0.24f)
-            val tapAlphaInner = (baseOpacity * 0.115f).coerceIn(0.03f, 0.20f)
-            val rOuter = modulation.blurPassRadiusPx
-            val rInner = rOuter * 0.50f
-            for (k in 0 until 8) {
-                val ang = k * (PI / 4.0)
-                val ox = (cos(ang) * rOuter).toFloat()
-                val oy = (sin(ang) * rOuter).toFloat()
-                translate(left = ox, top = oy) {
-                    drawWithDepthIfActive(tapAlphaOuter, clipColorFilter)
-                }
-            }
-            for (k in 0 until 4) {
-                val ang = (k * (PI / 2.0)) + (PI / 4.0)
-                val ox = (cos(ang) * rInner).toFloat()
-                val oy = (sin(ang) * rInner).toFloat()
-                translate(left = ox, top = oy) {
-                    drawWithDepthIfActive(tapAlphaInner, clipColorFilter)
-                }
-            }
-        }
-
-        // 3. Real Optical Bloom / Glow / Orton Diffusion (Screen blend over diffused taps)
-        if (hasBloom) {
-            val bloomPaint = Paint().apply {
-                blendMode = BlendMode.Screen
-            }
-            drawContext.canvas.saveLayer(
-                Rect(-clipBoundW, -clipBoundH, clipBoundW, clipBoundH),
-                bloomPaint
-            )
-            try {
-                val tapAlpha = (baseOpacity * modulation.bloomIntensity * 0.16f).coerceIn(0.03f, 0.28f)
-                val rBloom = modulation.bloomRadiusPx.coerceAtLeast(3f)
-                for (k in 0 until 6) {
-                    val ang = k * (PI / 3.0)
-                    translate(
-                        left = (cos(ang) * rBloom).toFloat(),
-                        top = (sin(ang) * rBloom).toFloat()
-                    ) {
-                        drawWithDepthIfActive(tapAlpha, clipColorFilter)
+        // 1. Core clip pass (with real Mirror Split / Kaleidoscope pixel reflections when active)
+        val mirror = modulation.mirrorSpec
+        if (mirror != null && mirror.intensity > 0.01f) {
+            val halfW = clipBoundW / 2f
+            val halfH = clipBoundH / 2f
+            val seamColor = Color(mirror.seamColorHex).copy(alpha = (0.55f * mirror.seamGlow).coerceIn(0f, 0.72f))
+            if (mirror.isKaleidoscope) {
+                val folds = mirror.folds.coerceIn(4, 10)
+                val wedgeDeg = 360f / folds.toFloat()
+                val rad = kotlin.math.hypot(clipBoundW, clipBoundH) * 0.72f
+                val wedgePath = Path()
+                for (i in 0 until folds) {
+                    val a0 = Math.toRadians((mirror.rotationDeg + i * wedgeDeg).toDouble())
+                    val a1 = Math.toRadians((mirror.rotationDeg + (i + 1) * wedgeDeg + 0.6f).toDouble())
+                    wedgePath.reset()
+                    wedgePath.moveTo(0f, 0f)
+                    wedgePath.lineTo((cos(a0) * rad).toFloat(), (sin(a0) * rad).toFloat())
+                    wedgePath.lineTo((cos(a1) * rad).toFloat(), (sin(a1) * rad).toFloat())
+                    wedgePath.close()
+                    clipPath(wedgePath) {
+                        rotate(degrees = mirror.rotationDeg * 0.35f + i * wedgeDeg, pivot = Offset.Zero) {
+                            scale(
+                                scaleX = if (i % 2 == 0) 1f else -1f,
+                                scaleY = if (mirror.vertical && (i / 2) % 2 == 1) -1f else 1f,
+                                pivot = Offset.Zero
+                            ) {
+                                drawWithDepthIfActive(coreAlpha, clipColorFilter, blurRadiusOverridePx = coreBlurRadiusPx)
+                            }
+                        }
+                    }
+                    if (mirror.seamGlow > 0.04f) {
+                        drawLine(
+                            color = seamColor,
+                            start = Offset.Zero,
+                            end = Offset((cos(a0) * rad).toFloat(), (sin(a0) * rad).toFloat()),
+                            strokeWidth = 1.2.dp.toPx(),
+                            blendMode = BlendMode.Screen
+                        )
                     }
                 }
-            } finally {
-                drawContext.canvas.restore()
+            } else if (mirror.quadSplit) {
+                clipRect(-halfW, -halfH, 0f, 0f) {
+                    drawWithDepthIfActive(coreAlpha, clipColorFilter, blurRadiusOverridePx = coreBlurRadiusPx)
+                }
+                clipRect(0f, -halfH, halfW, 0f) {
+                    scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero) {
+                        drawWithDepthIfActive(coreAlpha, clipColorFilter, blurRadiusOverridePx = coreBlurRadiusPx)
+                    }
+                }
+                clipRect(-halfW, 0f, 0f, halfH) {
+                    scale(scaleX = 1f, scaleY = -1f, pivot = Offset.Zero) {
+                        drawWithDepthIfActive(coreAlpha, clipColorFilter, blurRadiusOverridePx = coreBlurRadiusPx)
+                    }
+                }
+                clipRect(0f, 0f, halfW, halfH) {
+                    scale(scaleX = -1f, scaleY = -1f, pivot = Offset.Zero) {
+                        drawWithDepthIfActive(coreAlpha, clipColorFilter, blurRadiusOverridePx = coreBlurRadiusPx)
+                    }
+                }
+                if (mirror.seamGlow > 0.04f) {
+                    drawLine(seamColor, Offset(0f, -halfH), Offset(0f, halfH), strokeWidth = 1.2.dp.toPx(), blendMode = BlendMode.Screen)
+                    drawLine(seamColor, Offset(-halfW, 0f), Offset(halfW, 0f), strokeWidth = 1.2.dp.toPx(), blendMode = BlendMode.Screen)
+                }
+            } else if (mirror.vertical) {
+                clipRect(-halfW, -halfH, halfW, 0f) {
+                    drawWithDepthIfActive(coreAlpha, clipColorFilter, blurRadiusOverridePx = coreBlurRadiusPx)
+                }
+                clipRect(-halfW, 0f, halfW, halfH) {
+                    scale(scaleX = 1f, scaleY = -1f, pivot = Offset.Zero) {
+                        drawWithDepthIfActive(coreAlpha, clipColorFilter, blurRadiusOverridePx = coreBlurRadiusPx)
+                    }
+                }
+                if (mirror.seamGlow > 0.04f) {
+                    drawLine(seamColor, Offset(-halfW, 0f), Offset(halfW, 0f), strokeWidth = 1.4.dp.toPx(), blendMode = BlendMode.Screen)
+                }
+            } else {
+                clipRect(-halfW, -halfH, 0f, halfH) {
+                    drawWithDepthIfActive(coreAlpha, clipColorFilter, blurRadiusOverridePx = coreBlurRadiusPx)
+                }
+                clipRect(0f, -halfH, halfW, halfH) {
+                    scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero) {
+                        drawWithDepthIfActive(coreAlpha, clipColorFilter, blurRadiusOverridePx = coreBlurRadiusPx)
+                    }
+                }
+                if (mirror.seamGlow > 0.04f) {
+                    drawLine(seamColor, Offset(0f, -halfH), Offset(0f, halfH), strokeWidth = 1.4.dp.toPx(), blendMode = BlendMode.Screen)
+                }
+            }
+        } else {
+            drawWithDepthIfActive(coreAlpha, clipColorFilter, blurRadiusOverridePx = coreBlurRadiusPx)
+        }
+
+        // 2. Gaussian / Frosted Glass / Tilt-Shift Blur (creamy Pyramid Blur on bitmaps, 20-tap bokeh on vectors)
+        if (hasBlur) {
+            if (!useBitmapPyramidBlur) {
+                val rOuter = modulation.blurPassRadiusPx
+                val rMid = rOuter * 0.62f
+                val rInner = rOuter * 0.30f
+                val tapAlphaInner = (baseOpacity * 0.13f).coerceIn(0.025f, 0.22f)
+                val tapAlphaMid = (baseOpacity * 0.085f).coerceIn(0.02f, 0.15f)
+                val tapAlphaOuter = (baseOpacity * 0.055f).coerceIn(0.015f, 0.11f)
+                for (k in 0 until 4) {
+                    val ang = k * (PI / 2.0) + 0.39
+                    translate(left = (cos(ang) * rInner).toFloat(), top = (sin(ang) * rInner).toFloat()) {
+                        drawWithDepthIfActive(tapAlphaInner, clipColorFilter)
+                    }
+                }
+                for (k in 0 until 8) {
+                    val ang = k * (PI / 4.0) + 0.20
+                    translate(left = (cos(ang) * rMid).toFloat(), top = (sin(ang) * rMid).toFloat()) {
+                        drawWithDepthIfActive(tapAlphaMid, clipColorFilter)
+                    }
+                }
+                for (k in 0 until 8) {
+                    val ang = k * (PI / 4.0)
+                    translate(left = (cos(ang) * rOuter).toFloat(), top = (sin(ang) * rOuter).toFloat()) {
+                        drawWithDepthIfActive(tapAlphaOuter, clipColorFilter)
+                    }
+                }
+            }
+
+            // Crisp miniature focal band for Tilt-Shift with feathered transition shoulders
+            if (modulation.blurKernelMode == EffectKernel.TILT_SHIFT) {
+                val centerFrac = modulation.tiltShiftCenterFrac.coerceIn(0.18f, 0.82f)
+                val halfBand = modulation.tiltShiftHalfBandFrac.coerceIn(0.07f, 0.32f)
+                val feather = (halfBand * 0.42f).coerceIn(0.03f, 0.10f)
+                val softTop = (-clipBoundH / 2f + (centerFrac - halfBand - feather).coerceIn(0f, 1f) * clipBoundH)
+                val sharpTop = (-clipBoundH / 2f + (centerFrac - halfBand).coerceIn(0f, 1f) * clipBoundH)
+                val sharpBot = (-clipBoundH / 2f + (centerFrac + halfBand).coerceIn(0f, 1f) * clipBoundH)
+                val softBot = (-clipBoundH / 2f + (centerFrac + halfBand + feather).coerceIn(0f, 1f) * clipBoundH)
+                val shoulderBlur = if (useBitmapPyramidBlur) modulation.blurPassRadiusPx * 0.42f else 0f
+                val shoulderAlpha = if (useBitmapPyramidBlur) baseOpacity else (baseOpacity * 0.52f).coerceIn(0.15f, 0.72f)
+                if (sharpTop > softTop + 1f) {
+                    clipRect(-clipBoundW / 2f, softTop, clipBoundW / 2f, sharpTop) {
+                        drawWithDepthIfActive(shoulderAlpha, clipColorFilter, blurRadiusOverridePx = shoulderBlur)
+                    }
+                }
+                if (sharpBot > sharpTop + 1f) {
+                    clipRect(-clipBoundW / 2f, sharpTop, clipBoundW / 2f, sharpBot) {
+                        drawWithDepthIfActive(baseOpacity, clipColorFilter, blurRadiusOverridePx = 0f)
+                    }
+                }
+                if (softBot > sharpBot + 1f) {
+                    clipRect(-clipBoundW / 2f, sharpBot, clipBoundW / 2f, softBot) {
+                        drawWithDepthIfActive(shoulderAlpha, clipColorFilter, blurRadiusOverridePx = shoulderBlur)
+                    }
+                }
+            } else if (modulation.blurKernelMode == EffectKernel.FROSTED_GLASS && modulation.frostedGlassSheen > 0.01f) {
+                val sheenAlpha = modulation.frostedGlassSheen.coerceIn(0f, 0.36f)
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = sheenAlpha * 0.9f),
+                            Color.White.copy(alpha = sheenAlpha * 0.25f),
+                            Color(0xFFD8F3FF).copy(alpha = sheenAlpha * 0.65f)
+                        ),
+                        start = Offset(-clipBoundW / 2f, -clipBoundH / 2f),
+                        end = Offset(clipBoundW / 2f, clipBoundH / 2f)
+                    ),
+                    topLeft = Offset(-clipBoundW / 2f, -clipBoundH / 2f),
+                    size = Size(clipBoundW, clipBoundH),
+                    blendMode = BlendMode.Screen
+                )
             }
         }
 
-        // 4. Directional Motion Blur clip smear passes (stacked passes)
+        // 3. Color-Tinted Cinema Bloom / Glow / Halation (creamy Pyramid Bloom on bitmaps, 14-tap on vectors)
+        if (hasBloom) {
+            val bloomCm = EffectCompositor.createTintedBloomMatrix(
+                baseCm = modulation.combinedColorMatrix,
+                tintHex = modulation.bloomColorHex,
+                tintMix = modulation.bloomTintMix
+            )
+            val bloomFilter = if (bloomCm != null) ColorFilter.colorMatrix(ColorMatrix(bloomCm)) else clipColorFilter
+            val srcBmp = if (isBitmapMedia && d3d == null) {
+                activePipeline.getFrameImageBitmapForClip(
+                    clip = clip,
+                    sourceTimeMs = sourceTimeMs,
+                    useProxies = useProxies,
+                    previewScale = previewScale,
+                    resourceBitmaps = clipBitmaps
+                )
+            } else null
+            if (srcBmp != null) {
+                val androidBmp = srcBmp.asAndroidBitmap()
+                val bmpRatio = androidBmp.width.toFloat() / androidBmp.height.toFloat().coerceAtLeast(1f)
+                val canvasRatio = canvasW / canvasH.coerceAtLeast(1f)
+                val dstW: Float
+                val dstH: Float
+                if (bmpRatio > canvasRatio) {
+                    dstW = canvasW; dstH = canvasW / bmpRatio
+                } else {
+                    dstH = canvasH; dstW = canvasH * bmpRatio
+                }
+                val dstRect = android.graphics.RectF(-dstW / 2f, -dstH / 2f, dstW / 2f, dstH / 2f)
+                val androidBloomCf = bloomFilter.asAndroidColorFilter()
+                val rBase = modulation.bloomRadiusPx.coerceAtLeast(3f)
+                PixelEffectEngine.drawPyramidBlurPass(
+                    canvas = drawContext.canvas.nativeCanvas,
+                    bitmap = androidBmp,
+                    destRect = dstRect,
+                    radiusPx = rBase * 1.15f,
+                    alpha = (baseOpacity * modulation.bloomIntensity * 0.58f).coerceIn(0.04f, 0.72f),
+                    colorFilter = androidBloomCf,
+                    blendModeScreen = true,
+                    meshSpec = modulation.meshWarp
+                )
+                PixelEffectEngine.drawPyramidBlurPass(
+                    canvas = drawContext.canvas.nativeCanvas,
+                    bitmap = androidBmp,
+                    destRect = dstRect,
+                    radiusPx = rBase * 2.5f,
+                    alpha = (baseOpacity * modulation.bloomIntensity * 0.38f).coerceIn(0.03f, 0.52f),
+                    colorFilter = androidBloomCf,
+                    blendModeScreen = true,
+                    meshSpec = modulation.meshWarp
+                )
+            } else {
+                val bloomPaint = Paint().apply {
+                    blendMode = BlendMode.Screen
+                }
+                drawContext.canvas.saveLayer(
+                    Rect(-clipBoundW * 1.45f, -clipBoundH * 1.45f, clipBoundW * 1.45f, clipBoundH * 1.45f),
+                    bloomPaint
+                )
+                try {
+                    val rInner = modulation.bloomRadiusPx.coerceAtLeast(3f)
+                    val rOuter = rInner * 1.85f
+                    val tapInner = (baseOpacity * modulation.bloomIntensity * 0.145f).coerceIn(0.025f, 0.24f)
+                    val tapOuter = (baseOpacity * modulation.bloomIntensity * 0.085f).coerceIn(0.015f, 0.16f)
+                    for (k in 0 until 6) {
+                        val ang = k * (PI / 3.0)
+                        translate(
+                            left = (cos(ang) * rInner).toFloat(),
+                            top = (sin(ang) * rInner).toFloat()
+                        ) {
+                            drawWithDepthIfActive(tapInner, bloomFilter, bloomCm, applyEdgePass = false)
+                        }
+                    }
+                    for (k in 0 until 8) {
+                        val ang = k * (PI / 4.0) + (PI / 8.0)
+                        translate(
+                            left = (cos(ang) * rOuter).toFloat(),
+                            top = (sin(ang) * rOuter).toFloat()
+                        ) {
+                            drawWithDepthIfActive(tapOuter, bloomFilter, bloomCm, applyEdgePass = false)
+                        }
+                    }
+                } finally {
+                    drawContext.canvas.restore()
+                }
+            }
+        }
+
+        // 4. 8-Tap Velocity-Weighted Shutter Motion Blur (stacked passes with bell-curve falloff)
         if (hasMotion) {
-            val weights = floatArrayOf(-1.0f, -0.5f, 0.5f, 1.0f)
+            val weights = floatArrayOf(-1.0f, -0.72f, -0.45f, -0.20f, 0.20f, 0.45f, 0.72f, 1.0f)
+            val alphas = floatArrayOf(0.075f, 0.105f, 0.14f, 0.175f, 0.175f, 0.14f, 0.105f, 0.075f)
             val passCountFactor = if (motionPasses.size > 1) 1f + (motionPasses.size - 1) * 0.45f else 1f
-            val ghostAlpha = (baseOpacity * (0.22f / passCountFactor)).coerceIn(0.03f, 0.42f)
             for (pass in motionPasses) {
                 val dirX = cos(pass.angleRad)
                 val dirY = sin(pass.angleRad)
-                for (w in weights) {
+                for (idx in weights.indices) {
+                    val ghostAlpha = (baseOpacity * (alphas[idx] / passCountFactor)).coerceIn(0.02f, 0.30f)
                     translate(
-                        left = dirX * pass.distancePx * w,
-                        top = dirY * pass.distancePx * w
+                        left = dirX * pass.distancePx * weights[idx],
+                        top = dirY * pass.distancePx * weights[idx]
                     ) {
                         drawWithDepthIfActive(ghostAlpha, clipColorFilter)
                     }
@@ -1951,52 +2172,76 @@ private fun DrawScope.drawModulatedClipLayerContent(
             }
         }
 
-        // 5. Radial Zoom Blur passes
+        // 5. 6-Step Progressive Radial Zoom Blur passes
         if (hasRadial) {
             val strength = modulation.radialBlurZoomStrength
-            for (step in 1..3) {
-                val s = 1f + step * strength
-                val alphaStep = (baseOpacity * (0.26f / step)).coerceIn(0.04f, 0.40f)
+            for (step in 1..6) {
+                val t = step / 6f
+                val s = 1f + t * strength * 2.8f
+                val alphaStep = (baseOpacity * 0.20f * (1f - t * 0.65f)).coerceIn(0.02f, 0.24f)
                 scale(scaleX = s, scaleY = s, pivot = Offset.Zero) {
                     drawWithDepthIfActive(alphaStep, clipColorFilter)
                 }
             }
         }
 
-        // 6. Real Chromatic Aberration / RGB Channel-Split Dispersion Passes
+        // 6. True 3-Channel Spectral Chromatic Aberration / Color-Matched RGB Dispersion Passes
         if (hasRgbSplit) {
             val dx = cos(modulation.rgbSplitAngleRad) * modulation.rgbSplitPx
             val dy = sin(modulation.rgbSplitAngleRad) * modulation.rgbSplitPx * 0.45f
-            val channelAlpha = (baseOpacity * 0.48f).coerceIn(0.12f, 0.65f)
-            val redMat = EffectCompositor.createChannelIsolationMatrix(1f, 0.08f, 0.08f)
-            val cyanMat = EffectCompositor.createChannelIsolationMatrix(0.08f, 0.88f, 1f)
-            val redFilter = ColorFilter.colorMatrix(ColorMatrix(redMat))
-            val cyanFilter = ColorFilter.colorMatrix(ColorMatrix(cyanMat))
-
             val screenPaint = Paint().apply { blendMode = BlendMode.Screen }
             drawContext.canvas.saveLayer(
-                Rect(-clipBoundW, -clipBoundH, clipBoundW, clipBoundH),
+                Rect(-clipBoundW * 1.25f, -clipBoundH * 1.25f, clipBoundW * 1.25f, clipBoundH * 1.25f),
                 screenPaint
             )
             try {
-                translate(left = -dx, top = -dy) {
-                    drawWithDepthIfActive(channelAlpha, redFilter, redMat)
-                }
-                translate(left = dx, top = dy) {
-                    drawWithDepthIfActive(channelAlpha, cyanFilter, cyanMat)
+                if (modulation.rgbSplitTriChannel) {
+                    val channelAlpha = (baseOpacity * 0.42f).coerceIn(0.10f, 0.56f)
+                    val redMat = EffectCompositor.createChannelIsolationMatrix(1f, 0.06f, 0.06f)
+                    val greenMat = EffectCompositor.createChannelIsolationMatrix(0.06f, 1f, 0.14f)
+                    val blueMat = EffectCompositor.createChannelIsolationMatrix(0.10f, 0.28f, 1f)
+                    val redFilter = ColorFilter.colorMatrix(ColorMatrix(redMat))
+                    val greenFilter = ColorFilter.colorMatrix(ColorMatrix(greenMat))
+                    val blueFilter = ColorFilter.colorMatrix(ColorMatrix(blueMat))
+                    translate(left = -dx, top = -dy) {
+                        drawWithDepthIfActive(channelAlpha, redFilter, redMat)
+                    }
+                    translate(left = dx * 0.15f, top = -dy * 0.35f) {
+                        drawWithDepthIfActive(channelAlpha * 0.72f, greenFilter, greenMat)
+                    }
+                    translate(left = dx, top = dy) {
+                        drawWithDepthIfActive(channelAlpha, blueFilter, blueMat)
+                    }
+                } else {
+                    val channelAlpha = (baseOpacity * 0.48f).coerceIn(0.12f, 0.65f)
+                    val redMat = EffectCompositor.createChannelIsolationMatrix(1f, 0.08f, 0.08f)
+                    val cyanMat = EffectCompositor.createChannelIsolationMatrix(0.08f, 0.88f, 1f)
+                    val redFilter = ColorFilter.colorMatrix(ColorMatrix(redMat))
+                    val cyanFilter = ColorFilter.colorMatrix(ColorMatrix(cyanMat))
+                    translate(left = -dx, top = -dy) {
+                        drawWithDepthIfActive(channelAlpha, redFilter, redMat)
+                    }
+                    translate(left = dx, top = dy) {
+                        drawWithDepthIfActive(channelAlpha, cyanFilter, cyanMat)
+                    }
                 }
             } finally {
                 drawContext.canvas.restore()
             }
         }
 
-        // 7. Horizontal Glitch & VHS Tear Bands (physically shifting horizontal slices of clip)
+        // 7. Horizontal Glitch & VHS Tear Bands (physically shifting slices with subtle RGB fringe)
         if (modulation.glitchSlices.isNotEmpty()) {
+            val fringeMat = EffectCompositor.createChannelIsolationMatrix(1f, 0.18f, 0.48f)
+            val fringeFilter = ColorFilter.colorMatrix(ColorMatrix(fringeMat))
             for (slice in modulation.glitchSlices) {
                 val topY = -clipBoundH / 2f + slice.topFraction * clipBoundH
                 val botY = -clipBoundH / 2f + slice.bottomFraction * clipBoundH
                 if (botY > topY + 1f) {
                     clipRect(-clipBoundW / 2f, topY, clipBoundW / 2f, botY) {
+                        translate(left = slice.shiftPx * 1.18f, top = 0f) {
+                            drawWithDepthIfActive((baseOpacity * 0.35f).coerceIn(0.08f, 0.45f), fringeFilter, fringeMat)
+                        }
                         translate(left = slice.shiftPx, top = 0f) {
                             drawWithDepthIfActive(baseOpacity, clipColorFilter)
                         }
@@ -2025,7 +2270,10 @@ private fun DrawScope.drawClipLayerContent(
     transform: TransformState,
     textMeasurer: TextMeasurer,
     textLayoutCache: MutableMap<String, TextLayoutResult>,
-    useProxies: Boolean = false
+    useProxies: Boolean = false,
+    modulation: EffectClipModulation? = null,
+    blurRadiusOverridePx: Float = 0f,
+    applyEdgePass: Boolean = true
 ) {
     when (clip.type) {
         ClipType.VIDEO_SAMPLE -> {
@@ -2050,13 +2298,46 @@ private fun DrawScope.drawClipLayerContent(
                 }
                 val dstTopLeft = Offset(-dstW / 2f, -dstH / 2f)
 
-                drawImage(
-                    image = bmp,
-                    dstOffset = androidx.compose.ui.unit.IntOffset(dstTopLeft.x.toInt(), dstTopLeft.y.toInt()),
-                    dstSize = androidx.compose.ui.unit.IntSize(dstW.toInt().coerceAtLeast(1), dstH.toInt().coerceAtLeast(1)),
-                    colorFilter = clipColorFilter,
-                    alpha = transform.opacity
-                )
+                val mod = modulation
+                val needsPixelEngine = mod != null && (
+                    mod.pixelateBlockPx >= 2.5f ||
+                        mod.meshWarp?.isActive == true ||
+                        blurRadiusOverridePx >= 1.5f ||
+                        (applyEdgePass && mod.edgeGlow != null)
+                    )
+                if (needsPixelEngine) {
+                    val androidBmp = bmp.asAndroidBitmap()
+                    val dstRect = android.graphics.RectF(-dstW / 2f, -dstH / 2f, dstW / 2f, dstH / 2f)
+                    val nativeC = drawContext.canvas.nativeCanvas
+                    val androidCf = clipColorFilter.asAndroidColorFilter()
+                    PixelEffectEngine.drawProcessedBitmap(
+                        canvas = nativeC,
+                        bitmap = androidBmp,
+                        destRect = dstRect,
+                        alpha = transform.opacity,
+                        colorFilter = androidCf,
+                        modulation = mod!!,
+                        blurRadiusOverridePx = blurRadiusOverridePx
+                    )
+                    if (applyEdgePass && mod.edgeGlow != null) {
+                        PixelEffectEngine.drawEdgeDetectPass(
+                            canvas = nativeC,
+                            bitmap = androidBmp,
+                            destRect = dstRect,
+                            edgeSpec = mod.edgeGlow,
+                            baseAlpha = transform.opacity,
+                            meshSpec = mod.meshWarp
+                        )
+                    }
+                } else {
+                    drawImage(
+                        image = bmp,
+                        dstOffset = androidx.compose.ui.unit.IntOffset(dstTopLeft.x.toInt(), dstTopLeft.y.toInt()),
+                        dstSize = androidx.compose.ui.unit.IntSize(dstW.toInt().coerceAtLeast(1), dstH.toInt().coerceAtLeast(1)),
+                        colorFilter = clipColorFilter,
+                        alpha = transform.opacity
+                    )
+                }
             } else if (clip.mediaUri == null && clip.assetResId == null) {
                 drawRoundRect(
                     color = Color(clip.colorHex),

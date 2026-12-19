@@ -52,6 +52,45 @@ data class CopyBackgroundModulationSpec(
     val intensity: Float
 )
 
+data class MirrorModulationSpec(
+    val isKaleidoscope: Boolean,
+    val folds: Int,
+    val vertical: Boolean,
+    val quadSplit: Boolean,
+    val rotationDeg: Float,
+    val seamGlow: Float,
+    val seamColorHex: Long,
+    val intensity: Float
+)
+
+data class MeshWarpSpec(
+    val waveAmpFrac: Float = 0f,
+    val waveFreq: Float = 2f,
+    val wavePhase: Float = 0f,
+    val verticalWave: Boolean = false,
+    val rippleAmpFrac: Float = 0f,
+    val rippleFreq: Float = 2f,
+    val ripplePhase: Float = 0f,
+    val lensStrength: Float = 0f,
+    val vortexTwistDeg: Float = 0f
+) {
+    val isActive: Boolean
+        get() = abs(waveAmpFrac) > 0.0005f ||
+            abs(rippleAmpFrac) > 0.0005f ||
+            abs(lensStrength) > 0.001f ||
+            abs(vortexTwistDeg) > 0.2f
+}
+
+data class EdgeGlowSpec(
+    val mode: EffectKernel,
+    val colorHex: Long,
+    val secondaryColorHex: Long,
+    val intensity: Float,
+    val detail: Float,
+    val softness: Float,
+    val alt: Boolean
+)
+
 data class EffectClipModulation(
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
@@ -61,8 +100,13 @@ data class EffectClipModulation(
     val skewXDeg: Float = 0f,
     val blurPassRadiusPx: Float = 0f,
     val blurKernelMode: EffectKernel? = null,
+    val tiltShiftCenterFrac: Float = 0.5f,
+    val tiltShiftHalfBandFrac: Float = 0.20f,
+    val frostedGlassSheen: Float = 0f,
     val bloomIntensity: Float = 0f,
     val bloomRadiusPx: Float = 0f,
+    val bloomColorHex: Long = 0xFFFFFFFFL,
+    val bloomTintMix: Float = 0f,
     val motionBlurAngleRad: Float = 0f,
     val motionBlurDistancePx: Float = 0f,
     val motionBlurPasses: List<MotionBlurPassSpec> = emptyList(),
@@ -71,7 +115,12 @@ data class EffectClipModulation(
     val rgbSplitAngleRad: Float = 0f,
     val rgbSplitPrimaryHex: Long = 0xFF00E5FFL,
     val rgbSplitSecondaryHex: Long = 0xFFFF2E63L,
+    val rgbSplitTriChannel: Boolean = false,
     val glitchSlices: List<GlitchSliceSpec> = emptyList(),
+    val mirrorSpec: MirrorModulationSpec? = null,
+    val pixelateBlockPx: Float = 0f,
+    val meshWarp: MeshWarpSpec? = null,
+    val edgeGlow: EdgeGlowSpec? = null,
     val depth3d: Depth3dModulationSpec? = null,
     val copyBackground: CopyBackgroundModulationSpec? = null,
     val combinedColorMatrix: FloatArray? = null
@@ -114,8 +163,13 @@ object EffectCompositor {
         var skewXDeg = 0f
         var blurPassRadiusPx = 0f
         var blurKernelMode: EffectKernel? = null
+        var tiltShiftCenterFrac = 0.5f
+        var tiltShiftHalfBandFrac = 0.20f
+        var frostedGlassSheen = 0f
         var bloomIntensity = 0f
         var bloomRadiusPx = 0f
+        var bloomColorHex = 0xFFFFFFFFL
+        var bloomTintMix = 0f
         var motionBlurAngleRad = 0f
         var motionBlurDistancePx = 0f
         val motionBlurPasses = mutableListOf<MotionBlurPassSpec>()
@@ -124,7 +178,20 @@ object EffectCompositor {
         var rgbSplitAngleRad = 0f
         var rgbSplitPrimaryHex = 0xFF00E5FFL
         var rgbSplitSecondaryHex = 0xFFFF2E63L
+        var rgbSplitTriChannel = false
         val glitchSlices = mutableListOf<GlitchSliceSpec>()
+        var mirrorSpec: MirrorModulationSpec? = null
+        var pixelateBlockPx = 0f
+        var waveAmpFrac = 0f
+        var waveFreq = 2f
+        var wavePhase = 0f
+        var verticalWave = false
+        var rippleAmpFrac = 0f
+        var rippleFreq = 2f
+        var ripplePhase = 0f
+        var lensStrength = 0f
+        var vortexTwistDeg = 0f
+        var edgeGlowSpec: EdgeGlowSpec? = null
         var depth3dSpec: Depth3dModulationSpec? = null
         var copyBackgroundSpec: CopyBackgroundModulationSpec? = null
         var colorMatrix: FloatArray? = null
@@ -198,50 +265,197 @@ object EffectCompositor {
 
                 EffectKernel.VORTEX_SWIRL -> {
                     val dir = if (alt) -1f else 1f
-                    rotationDeg += dir * sin(timePhase * 1.4f) * (4f + detail * 10f) * intensity
-                    val zoom = 1f + 0.04f * intensity + 0.03f * abs(sin(timePhase * 1.4f)) * intensity
+                    rotationDeg += dir * sin(timePhase * 1.4f) * (3f + detail * 7f) * intensity
+                    vortexTwistDeg += dir * (28f + detail * 74f) * intensity * (0.65f + 0.35f * cos(timePhase * 1.1f))
+                    val zoom = 1f + 0.05f * intensity + 0.03f * abs(sin(timePhase * 1.4f)) * intensity
                     scaleXMult *= zoom
                     scaleYMult *= zoom
                 }
 
-                EffectKernel.WAVE_WARP, EffectKernel.WATER_RIPPLE -> {
-                    val sway = sin(timePhase * 2.2f)
-                    val wobble = (0.015f + detail * 0.045f) * intensity
-                    scaleXMult *= (1.03f + sway * wobble)
-                    scaleYMult *= (1.03f - sway * wobble * 0.75f)
-                    if (kernel == EffectKernel.WAVE_WARP) {
-                        skewXDeg += cos(timePhase * 2.0f) * (2.5f + softness * 6f) * intensity
+                EffectKernel.WAVE_WARP -> {
+                    val amp = (0.018f + softness * 0.052f) * intensity
+                    if (amp >= waveAmpFrac) {
+                        waveAmpFrac = amp
+                        waveFreq = 1.8f + detail * 4.4f
+                        wavePhase = timePhase * 2.6f
+                        verticalWave = alt
                     }
+                    val sway = sin(timePhase * 2.2f)
+                    val wobble = (0.012f + detail * 0.032f) * intensity
+                    scaleXMult *= (1.04f + sway * wobble)
+                    scaleYMult *= (1.04f - sway * wobble * 0.7f)
+                }
+
+                EffectKernel.WATER_RIPPLE -> {
+                    val amp = (0.022f + softness * 0.056f) * intensity
+                    if (amp >= rippleAmpFrac) {
+                        rippleAmpFrac = amp
+                        rippleFreq = 1.4f + detail * 2.8f
+                        ripplePhase = timePhase * 1.8f
+                    }
+                    scaleXMult *= (1.03f + 0.015f * intensity)
+                    scaleYMult *= (1.03f + 0.015f * intensity)
                 }
 
                 EffectKernel.GAUSSIAN_BLUR, EffectKernel.FROSTED_GLASS, EffectKernel.TILT_SHIFT -> {
                     val radius = when (kernel) {
                         EffectKernel.GAUSSIAN_BLUR -> (2.5f + detail * 14f) * intensity * ref
-                        EffectKernel.FROSTED_GLASS -> (3.0f + detail * 11f) * intensity * ref
-                        else -> (1.5f + detail * 6f) * intensity * ref
+                        EffectKernel.FROSTED_GLASS -> (3.2f + detail * 11.5f) * intensity * ref
+                        else -> (3.2f + detail * 10.5f) * intensity * ref
                     }
                     if (radius > blurPassRadiusPx) {
                         blurPassRadiusPx = radius
                         blurKernelMode = kernel
                     }
+                    if (kernel == EffectKernel.TILT_SHIFT) {
+                        tiltShiftCenterFrac = (0.22f + effect.paramB * 0.56f).coerceIn(0.20f, 0.80f)
+                        tiltShiftHalfBandFrac = (0.11f + (1f - detail) * 0.16f).coerceIn(0.08f, 0.30f)
+                    } else if (kernel == EffectKernel.FROSTED_GLASS) {
+                        frostedGlassSheen = maxOf(frostedGlassSheen, (0.16f + softness * 0.24f) * intensity)
+                    }
                 }
 
                 EffectKernel.GLOW, EffectKernel.ORTON_DIFFUSION -> {
-                    val strength = (0.28f + intensity * (0.45f + detail * 0.25f)).coerceIn(0f, 1f)
-                    bloomIntensity = maxOf(bloomIntensity, strength)
-                    val radius = (3f + softness * 11f + detail * 5f) * intensity * ref
+                    val strength = (0.30f + intensity * (0.48f + detail * 0.25f)).coerceIn(0f, 1f)
+                    if (strength >= bloomIntensity) {
+                        bloomIntensity = strength
+                        bloomColorHex = effect.colorHex
+                        bloomTintMix = (0.35f + softness * 0.40f).coerceIn(0f, 0.82f)
+                    }
+                    val radius = (3.5f + softness * 13f + detail * 6f) * intensity * ref
                     bloomRadiusPx = maxOf(bloomRadiusPx, radius)
                     if (kernel == EffectKernel.ORTON_DIFFUSION) {
-                        blurPassRadiusPx = maxOf(blurPassRadiusPx, radius * 0.55f)
-                        val boost = createClarityContrastMatrix(contrastBoost = intensity * 0.24f, satBoost = intensity * 0.18f)
+                        blurPassRadiusPx = maxOf(blurPassRadiusPx, radius * 0.58f)
+                        val boost = createClarityContrastMatrix(contrastBoost = intensity * 0.26f, satBoost = intensity * 0.20f)
                         colorMatrix = combineColorMatrices(colorMatrix, boost)
                     }
+                }
+
+                EffectKernel.HALATION_RING -> {
+                    val haloStrength = (0.28f + intensity * 0.52f).coerceIn(0f, 0.95f)
+                    if (haloStrength >= bloomIntensity) {
+                        bloomIntensity = haloStrength
+                        bloomColorHex = effect.colorHex
+                        bloomTintMix = (0.58f + softness * 0.28f).coerceIn(0f, 0.90f)
+                    }
+                    bloomRadiusPx = maxOf(bloomRadiusPx, (5.5f + softness * 15f) * intensity * ref)
+                    colorMatrix = combineColorMatrices(
+                        colorMatrix,
+                        createWarmHighlightLiftMatrix(effect.colorHex, intensity * 0.24f)
+                    )
+                }
+
+                EffectKernel.LIGHT_LEAK, EffectKernel.FILM_BURN -> {
+                    val pulse = 0.72f + 0.28f * sin(timePhase * (if (kernel == EffectKernel.FILM_BURN) 2.2f else 1.3f))
+                    val leakStrength = (0.22f + intensity * 0.42f * pulse).coerceIn(0f, 0.85f)
+                    if (leakStrength > bloomIntensity) {
+                        bloomIntensity = leakStrength
+                        bloomColorHex = effect.colorHex
+                        bloomTintMix = (0.52f + detail * 0.30f).coerceIn(0f, 0.88f)
+                    }
+                    bloomRadiusPx = maxOf(bloomRadiusPx, (5f + detail * 12f) * intensity * ref)
+                    colorMatrix = combineColorMatrices(
+                        colorMatrix,
+                        createWarmHighlightLiftMatrix(
+                            effect.colorHex,
+                            intensity * (if (kernel == EffectKernel.FILM_BURN) 0.32f else 0.18f) * pulse
+                        )
+                    )
+                }
+
+                EffectKernel.ANAMORPHIC_FLARE -> {
+                    val flareStrength = (0.24f + intensity * 0.46f).coerceIn(0f, 0.88f)
+                    if (flareStrength > bloomIntensity) {
+                        bloomIntensity = flareStrength
+                        bloomColorHex = effect.colorHex
+                        bloomTintMix = 0.48f
+                    }
+                    bloomRadiusPx = maxOf(bloomRadiusPx, (4.5f + detail * 12f) * intensity * ref)
+                    if (detail > 0.35f) {
+                        rgbSplitPx = maxOf(rgbSplitPx, (1.8f + detail * 4.2f) * intensity * ref)
+                        rgbSplitPrimaryHex = effect.colorHex
+                        rgbSplitSecondaryHex = if (effect.supportsSecondaryColor && effect.secondaryColorHex != 0L) {
+                            effect.secondaryColorHex
+                        } else {
+                            0xFFFF9E44L
+                        }
+                        rgbSplitTriChannel = true
+                    }
+                }
+
+                EffectKernel.SPARKLE_GLITTER -> {
+                    val shimmer = 0.65f + 0.35f * abs(sin(timePhase * 2.6f))
+                    val sparkBloom = (0.18f + intensity * 0.34f * shimmer).coerceIn(0f, 0.72f)
+                    if (sparkBloom > bloomIntensity) {
+                        bloomIntensity = sparkBloom
+                        bloomColorHex = effect.colorHex
+                        bloomTintMix = 0.30f
+                    }
+                    bloomRadiusPx = maxOf(bloomRadiusPx, (3f + softness * 9f) * intensity * ref)
+                }
+
+                EffectKernel.STARBURST -> {
+                    val pulse = 0.78f + 0.22f * abs(sin(timePhase * 1.9f))
+                    val starBloom = (0.24f + intensity * 0.44f * pulse).coerceIn(0f, 0.85f)
+                    if (starBloom > bloomIntensity) {
+                        bloomIntensity = starBloom
+                        bloomColorHex = effect.colorHex
+                        bloomTintMix = (0.38f + softness * 0.28f).coerceIn(0f, 0.78f)
+                    }
+                    bloomRadiusPx = maxOf(bloomRadiusPx, (5f + softness * 13f) * intensity * ref)
+                }
+
+                EffectKernel.LIGHT_SWEEP -> {
+                    val sweepProgress = ((timePhase * 0.45f) % 1.45f) - 0.22f
+                    val centerProximity = (1f - abs(sweepProgress - 0.5f) * 2.2f).coerceIn(0f, 1f)
+                    val sweepBloom = (0.12f + centerProximity * 0.40f * intensity).coerceIn(0f, 0.72f)
+                    if (sweepBloom > bloomIntensity) {
+                        bloomIntensity = sweepBloom
+                        bloomColorHex = effect.colorHex
+                        bloomTintMix = 0.42f
+                    }
+                    bloomRadiusPx = maxOf(bloomRadiusPx, (3.5f + detail * 8.5f) * intensity * ref)
+                }
+
+                EffectKernel.NEON_EDGES -> {
+                    val neonBloom = (0.24f + intensity * 0.46f).coerceIn(0f, 0.88f)
+                    if (neonBloom > bloomIntensity) {
+                        bloomIntensity = neonBloom
+                        bloomColorHex = effect.colorHex
+                        bloomTintMix = 0.68f
+                    }
+                    bloomRadiusPx = maxOf(bloomRadiusPx, (4f + detail * 10f) * intensity * ref)
+                    val secHex = if (effect.supportsSecondaryColor && effect.secondaryColorHex != 0L) {
+                        effect.secondaryColorHex
+                    } else {
+                        0xFFFF00A8L
+                    }
+                    edgeGlowSpec = EdgeGlowSpec(
+                        mode = EffectKernel.NEON_EDGES,
+                        colorHex = effect.colorHex,
+                        secondaryColorHex = secHex,
+                        intensity = intensity,
+                        detail = detail,
+                        softness = softness,
+                        alt = alt
+                    )
+                    colorMatrix = combineColorMatrices(
+                        colorMatrix,
+                        createClarityContrastMatrix(
+                            contrastBoost = intensity * 0.25f,
+                            satBoost = if (alt) -intensity * 0.35f else intensity * 0.22f
+                        )
+                    )
+                }
+
+                EffectKernel.SPEED_LINES -> {
+                    radialBlurZoomStrength = (radialBlurZoomStrength + (0.015f + detail * 0.045f) * intensity).coerceAtMost(0.24f)
                 }
 
                 EffectKernel.MOTION_BLUR -> {
                     val angleDeg = effect.paramB * 180f + if (alt) sin(timePhase) * 20f else 0f
                     val angRad = Math.toRadians(angleDeg.toDouble()).toFloat()
-                    val distPx = (4f + detail * 18f) * intensity * ref
+                    val distPx = (4.5f + detail * 20f) * intensity * ref
                     motionBlurPasses.add(MotionBlurPassSpec(angleRad = angRad, distancePx = distPx))
                     if (distPx >= motionBlurDistancePx) {
                         motionBlurAngleRad = angRad
@@ -254,9 +468,10 @@ object EffectCompositor {
                 }
 
                 EffectKernel.CHROMATIC_ABERRATION, EffectKernel.PRISM_SHIFT -> {
-                    val dist = (2.5f + detail * 11f) * intensity * ref
+                    val dist = (2.8f + detail * 12.5f) * intensity * ref
                     val prevDist = rgbSplitPx
-                    rgbSplitPx = (rgbSplitPx + dist).coerceAtMost(38f * ref)
+                    rgbSplitPx = (rgbSplitPx + dist).coerceAtMost(42f * ref)
+                    rgbSplitTriChannel = true
                     if (dist >= prevDist) {
                         rgbSplitAngleRad = if (kernel == EffectKernel.PRISM_SHIFT) {
                             timePhase * 0.85f
@@ -348,26 +563,129 @@ object EffectCompositor {
 
                 EffectKernel.COLOR_PULSE -> {
                     val wave = sin(timePhase * 2.4f)
-                    val satShift = 1f + wave * 0.35f * intensity
-                    val rLift = (cos(timePhase * 2.4f) * 18f * intensity)
-                    val bLift = (-cos(timePhase * 2.4f) * 18f * intensity)
+                    val crest = ((wave + 1f) * 0.5f)
+                    val satShift = 1f + wave * 0.38f * intensity
+                    val rLift = cos(timePhase * 2.4f) * 22f * intensity
+                    val gLift = sin(timePhase * 1.6f) * 10f * intensity
+                    val bLift = -cos(timePhase * 2.4f) * 22f * intensity
                     colorMatrix = combineColorMatrices(
                         colorMatrix,
                         floatArrayOf(
                             satShift, 0f, 0f, 0f, rLift,
-                            0f, 1f + wave * 0.18f * intensity, 0f, 0f, 0f,
+                            0f, 1f + wave * 0.22f * intensity, 0f, 0f, gLift,
                             0f, 0f, satShift, 0f, bLift,
                             0f, 0f, 0f, 1f, 0f
                         )
                     )
+                    val pulseBloom = (0.14f + crest * 0.30f) * intensity
+                    if (pulseBloom > bloomIntensity) {
+                        bloomIntensity = pulseBloom
+                        bloomColorHex = effect.colorHex
+                        bloomTintMix = 0.45f
+                    }
+                    bloomRadiusPx = maxOf(bloomRadiusPx, (3.5f + detail * 8f) * intensity * ref)
                 }
 
                 EffectKernel.OLD_FILM_SCRATCH -> {
                     val sep = createVintageFilmMatrix(intensity * (0.45f + detail * 0.35f))
-                    colorMatrix = combineColorMatrices(colorMatrix, sep)
+                    val flickerWave = sin(timePhase * 17.3f) * 0.55f + cos(timePhase * 31.1f) * 0.45f
+                    val expScale = 1f + flickerWave * 0.065f * intensity
+                    val expOffset = flickerWave * 8f * intensity
+                    colorMatrix = combineColorMatrices(
+                        combineColorMatrices(colorMatrix, sep),
+                        createExposureLiftMatrix(expScale, expOffset)
+                    )
+                }
+
+                EffectKernel.FILM_GRAIN -> {
+                    val breath = sin(timePhase * 11.7f) * 0.5f + cos(timePhase * 23.4f) * 0.5f
+                    colorMatrix = combineColorMatrices(
+                        colorMatrix,
+                        createExposureLiftMatrix(1f + breath * 0.032f * intensity, breath * 3.5f * intensity)
+                    )
+                }
+
+                EffectKernel.CRT_CURVATURE -> {
+                    val barrelZoom = 1f + (0.04f + detail * 0.04f) * intensity
+                    scaleXMult *= barrelZoom
+                    scaleYMult *= barrelZoom
+                    lensStrength += (0.28f + detail * 0.36f) * intensity
+                    colorMatrix = combineColorMatrices(
+                        colorMatrix,
+                        createClarityContrastMatrix(
+                            contrastBoost = intensity * (0.16f + softness * 0.14f),
+                            satBoost = intensity * 0.16f
+                        )
+                    )
+                }
+
+                EffectKernel.LENS_DISTORTION -> {
+                    val dir = if (alt) -1f else 1f
+                    lensStrength += dir * (0.36f + detail * 0.56f) * intensity
+                    if (!alt) {
+                        val overscan = 1f + (0.04f + detail * 0.07f) * intensity
+                        scaleXMult *= overscan
+                        scaleYMult *= overscan
+                    }
+                    if (softness > 0.25f) {
+                        rgbSplitPx = maxOf(rgbSplitPx, (1.5f + softness * 4.5f) * intensity * ref)
+                        rgbSplitTriChannel = true
+                    }
+                }
+
+                EffectKernel.PIXELATE -> {
+                    val block = (6f + (1f - detail) * 30f) * (0.38f + intensity * 0.82f) * ref
+                    pixelateBlockPx = maxOf(pixelateBlockPx, block)
+                }
+
+                EffectKernel.HEX_PIXELATE -> {
+                    val block = (5f + (1f - detail) * 18f) * (0.32f + intensity * 0.60f) * ref
+                    pixelateBlockPx = maxOf(pixelateBlockPx, block)
+                }
+
+                EffectKernel.MIRROR_SPLIT -> {
+                    val quad = detail > 0.72f
+                    mirrorSpec = MirrorModulationSpec(
+                        isKaleidoscope = false,
+                        folds = if (quad) 4 else 2,
+                        vertical = alt,
+                        quadSplit = quad,
+                        rotationDeg = 0f,
+                        seamGlow = (0.20f + softness * 0.75f) * intensity,
+                        seamColorHex = effect.colorHex,
+                        intensity = intensity
+                    )
+                }
+
+                EffectKernel.KALEIDOSCOPE -> {
+                    val folds = (4 + (detail * 6).toInt()).coerceIn(4, 10)
+                    mirrorSpec = MirrorModulationSpec(
+                        isKaleidoscope = true,
+                        folds = folds,
+                        vertical = alt,
+                        quadSplit = false,
+                        rotationDeg = (timePhase * 18f) % 360f,
+                        seamGlow = (0.25f + softness * 0.65f) * intensity,
+                        seamColorHex = effect.colorHex,
+                        intensity = intensity
+                    )
                 }
 
                 EffectKernel.SKETCH_CONTOUR -> {
+                    val secHex = if (effect.supportsSecondaryColor && effect.secondaryColorHex != 0L) {
+                        effect.secondaryColorHex
+                    } else {
+                        0xFFF4EFE4L
+                    }
+                    edgeGlowSpec = EdgeGlowSpec(
+                        mode = EffectKernel.SKETCH_CONTOUR,
+                        colorHex = effect.colorHex,
+                        secondaryColorHex = secHex,
+                        intensity = intensity,
+                        detail = detail,
+                        softness = softness,
+                        alt = alt
+                    )
                     val monoContrast = createClarityContrastMatrix(
                         contrastBoost = intensity * (0.45f + detail * 0.35f),
                         satBoost = -intensity * 0.85f
@@ -559,6 +877,18 @@ object EffectCompositor {
         scaleXMult = scaleXMult.coerceIn(0.65f, 1.55f)
         scaleYMult = scaleYMult.coerceIn(0.65f, 1.55f)
 
+        val meshSpec = MeshWarpSpec(
+            waveAmpFrac = waveAmpFrac.coerceIn(0f, 0.08f),
+            waveFreq = waveFreq,
+            wavePhase = wavePhase,
+            verticalWave = verticalWave,
+            rippleAmpFrac = rippleAmpFrac.coerceIn(0f, 0.08f),
+            rippleFreq = rippleFreq,
+            ripplePhase = ripplePhase,
+            lensStrength = lensStrength.coerceIn(-0.95f, 1.15f),
+            vortexTwistDeg = vortexTwistDeg.coerceIn(-160f, 160f)
+        ).takeIf { it.isActive }
+
         return EffectClipModulation(
             offsetX = offsetX,
             offsetY = offsetY,
@@ -568,8 +898,13 @@ object EffectCompositor {
             skewXDeg = skewXDeg,
             blurPassRadiusPx = blurPassRadiusPx,
             blurKernelMode = blurKernelMode,
+            tiltShiftCenterFrac = tiltShiftCenterFrac,
+            tiltShiftHalfBandFrac = tiltShiftHalfBandFrac,
+            frostedGlassSheen = frostedGlassSheen,
             bloomIntensity = bloomIntensity,
             bloomRadiusPx = bloomRadiusPx,
+            bloomColorHex = bloomColorHex,
+            bloomTintMix = bloomTintMix,
             motionBlurAngleRad = motionBlurAngleRad,
             motionBlurDistancePx = motionBlurDistancePx,
             motionBlurPasses = motionBlurPasses,
@@ -578,7 +913,12 @@ object EffectCompositor {
             rgbSplitAngleRad = rgbSplitAngleRad,
             rgbSplitPrimaryHex = rgbSplitPrimaryHex,
             rgbSplitSecondaryHex = rgbSplitSecondaryHex,
+            rgbSplitTriChannel = rgbSplitTriChannel,
             glitchSlices = glitchSlices,
+            mirrorSpec = mirrorSpec,
+            pixelateBlockPx = pixelateBlockPx,
+            meshWarp = meshSpec,
+            edgeGlow = edgeGlowSpec,
             depth3d = depth3dSpec,
             copyBackground = copyBackgroundSpec,
             combinedColorMatrix = colorMatrix
@@ -641,6 +981,46 @@ object EffectCompositor {
             0f, 0f, 0f, 1f, 0f
         )
         return combineColorMatrices(baseCm, tintMat)
+    }
+
+    /**
+     * Color-tinted bloom halo ColorMatrix used by preview & exporter Screen bloom passes.
+     */
+    fun createTintedBloomMatrix(
+        baseCm: FloatArray?,
+        tintHex: Long,
+        tintMix: Float
+    ): FloatArray? {
+        val mix = tintMix.coerceIn(0f, 0.92f)
+        if (mix <= 0.02f || tintHex == 0L) return baseCm
+        val r = ((tintHex shr 16) and 0xFFL) / 255f
+        val g = ((tintHex shr 8) and 0xFFL) / 255f
+        val b = (tintHex and 0xFFL) / 255f
+        val keep = (1f - mix * 0.55f).coerceIn(0.25f, 1f)
+        val boost = 1f + mix * 0.35f
+        val bloomMat = floatArrayOf(
+            (keep + r * mix * 0.75f) * boost, 0f, 0f, 0f, r * 42f * mix,
+            0f, (keep + g * mix * 0.75f) * boost, 0f, 0f, g * 42f * mix,
+            0f, 0f, (keep + b * mix * 0.75f) * boost, 0f, b * 42f * mix,
+            0f, 0f, 0f, 1f, 0f
+        )
+        return combineColorMatrices(baseCm, bloomMat)
+    }
+
+    /**
+     * Gentle organic highlight lift biased toward an emulsion tint color (Halation, Light Leak, Film Burn).
+     */
+    fun createWarmHighlightLiftMatrix(tintHex: Long, strength: Float): FloatArray {
+        val mix = strength.coerceIn(0f, 0.55f)
+        val r = ((tintHex shr 16) and 0xFFL) / 255f
+        val g = ((tintHex shr 8) and 0xFFL) / 255f
+        val b = (tintHex and 0xFFL) / 255f
+        return floatArrayOf(
+            1f + r * mix * 0.35f, 0f, 0f, 0f, r * 44f * mix,
+            0f, 1f + g * mix * 0.25f, 0f, 0f, g * 34f * mix,
+            0f, 0f, 1f + b * mix * 0.20f, 0f, b * 30f * mix,
+            0f, 0f, 0f, 1f, 0f
+        )
     }
 
     private fun createClarityContrastMatrix(contrastBoost: Float, satBoost: Float): FloatArray {

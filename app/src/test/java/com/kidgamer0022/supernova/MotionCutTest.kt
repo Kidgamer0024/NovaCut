@@ -5572,5 +5572,599 @@ class MotionCutTest {
         vm.moveClipTimingFromOptions("clip_2d_text", 0L, 1200L)
         assertEquals(1200L, vm.currentProject.value.findClip("clip_2d_text")!!.durationMs)
     }
+
+    @Test
+    fun testEnhancedOpticalEffectModulation() {
+        val baseTimeMs = 1200L
+        val halationFx = com.kidgamer0022.supernova.model.VideoEffect(
+            id = "fx_opt_halation",
+            type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+            kernel = com.kidgamer0022.supernova.model.EffectKernel.HALATION_RING,
+            intensity = 0.85f,
+            colorHex = 0xFFFF5533L,
+            paramA = 0.7f,
+            paramB = 0.6f,
+            isEnabled = true
+        )
+        val halationMod = com.kidgamer0022.supernova.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(halationFx),
+            clipLocalMs = baseTimeMs,
+            globalTimeMs = baseTimeMs,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(halationMod.bloomIntensity > 0.5f)
+        assertTrue(halationMod.bloomTintMix > 0.5f)
+        assertEquals(0xFFFF5533L, halationMod.bloomColorHex)
+        assertNotNull(halationMod.combinedColorMatrix)
+
+        val flareFx = com.kidgamer0022.supernova.model.VideoEffect(
+            id = "fx_opt_flare",
+            type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+            kernel = com.kidgamer0022.supernova.model.EffectKernel.ANAMORPHIC_FLARE,
+            intensity = 0.9f,
+            colorHex = 0xFF00E5FFL,
+            secondaryColorHex = 0xFFFF9E44L,
+            paramA = 0.8f,
+            paramB = 0.5f,
+            isEnabled = true
+        )
+        val flareMod = com.kidgamer0022.supernova.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(flareFx),
+            clipLocalMs = baseTimeMs,
+            globalTimeMs = baseTimeMs,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(flareMod.bloomIntensity > 0.4f)
+        assertTrue(flareMod.rgbSplitPx > 0f)
+        assertTrue(flareMod.rgbSplitTriChannel)
+
+        val neonFx = com.kidgamer0022.supernova.model.VideoEffect(
+            id = "fx_opt_neon",
+            type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+            kernel = com.kidgamer0022.supernova.model.EffectKernel.NEON_EDGES,
+            intensity = 0.8f,
+            colorHex = 0xFFFF00A8L,
+            paramA = 0.6f,
+            isEnabled = true
+        )
+        val neonMod = com.kidgamer0022.supernova.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(neonFx),
+            clipLocalMs = baseTimeMs,
+            globalTimeMs = baseTimeMs,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(neonMod.bloomIntensity > 0.4f)
+        assertEquals(0xFFFF00A8L, neonMod.bloomColorHex)
+        assertTrue(neonMod.bloomTintMix >= 0.6f)
+        assertNotNull(neonMod.combinedColorMatrix)
+
+        val leakFx = com.kidgamer0022.supernova.model.VideoEffect(
+            id = "fx_opt_leak",
+            type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+            kernel = com.kidgamer0022.supernova.model.EffectKernel.LIGHT_LEAK,
+            intensity = 0.75f,
+            colorHex = 0xFFFF8822L,
+            paramA = 0.65f,
+            isEnabled = true
+        )
+        val leakMod = com.kidgamer0022.supernova.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(leakFx),
+            clipLocalMs = baseTimeMs,
+            globalTimeMs = baseTimeMs,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(leakMod.bloomIntensity > 0.2f)
+        assertNotNull(leakMod.combinedColorMatrix)
+
+        val speedLinesFx = com.kidgamer0022.supernova.model.VideoEffect(
+            id = "fx_opt_speed",
+            type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+            kernel = com.kidgamer0022.supernova.model.EffectKernel.SPEED_LINES,
+            intensity = 0.9f,
+            paramA = 0.8f,
+            isEnabled = true
+        )
+        val speedMod = com.kidgamer0022.supernova.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(speedLinesFx),
+            clipLocalMs = baseTimeMs,
+            globalTimeMs = baseTimeMs,
+            canvasW = 1080f,
+            canvasH = 1920f,
+            scaleRef = 1.0f
+        )
+        assertTrue(speedMod.radialBlurZoomStrength > 0.02f)
+
+        val tintedBloom = com.kidgamer0022.supernova.engine.EffectCompositor.createTintedBloomMatrix(
+            baseCm = null,
+            tintHex = 0xFF00E5FFL,
+            tintMix = 0.65f
+        )
+        assertNotNull(tintedBloom)
+        assertEquals(20, tintedBloom!!.size)
+        assertTrue(tintedBloom[14] > tintedBloom[4]) // Cyan blue offset > red offset
+
+        val warmLift = com.kidgamer0022.supernova.engine.EffectCompositor.createWarmHighlightLiftMatrix(
+            tintHex = 0xFFFF4400L,
+            strength = 0.35f
+        )
+        assertEquals(20, warmLift.size)
+        assertTrue(warmLift[0] > 1.0f && warmLift[4] > warmLift[14]) // Red gain & offset lifted
+    }
+
+    @Test
+    fun testMirrorKaleidoscopeTiltShiftAndOpticalCoupling() {
+        val eval = { fx: com.kidgamer0022.supernova.model.VideoEffect, t: Long ->
+            com.kidgamer0022.supernova.engine.EffectCompositor.evaluateClipModulation(
+                effects = listOf(fx),
+                clipLocalMs = t,
+                globalTimeMs = t,
+                canvasW = 1080f,
+                canvasH = 1920f,
+                scaleRef = 1.0f
+            )
+        }
+
+        // MIRROR_SPLIT: horizontal, vertical, and quad
+        val mirrorH = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_mirror_h",
+                type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.MIRROR_SPLIT,
+                intensity = 0.9f,
+                paramA = 0.4f,
+                variantEnabled = false,
+                isEnabled = true
+            ),
+            500L
+        )
+        assertNotNull(mirrorH.mirrorSpec)
+        assertFalse(mirrorH.mirrorSpec!!.isKaleidoscope)
+        assertFalse(mirrorH.mirrorSpec!!.vertical)
+        assertFalse(mirrorH.mirrorSpec!!.quadSplit)
+        assertEquals(2, mirrorH.mirrorSpec!!.folds)
+
+        val mirrorV = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_mirror_v",
+                type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.MIRROR_SPLIT,
+                intensity = 0.9f,
+                paramA = 0.4f,
+                variantEnabled = true,
+                isEnabled = true
+            ),
+            500L
+        )
+        assertNotNull(mirrorV.mirrorSpec)
+        assertTrue(mirrorV.mirrorSpec!!.vertical)
+        assertFalse(mirrorV.mirrorSpec!!.quadSplit)
+
+        val mirrorQuad = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_mirror_q",
+                type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.MIRROR_SPLIT,
+                intensity = 0.9f,
+                paramA = 0.85f,
+                isEnabled = true
+            ),
+            500L
+        )
+        assertNotNull(mirrorQuad.mirrorSpec)
+        assertTrue(mirrorQuad.mirrorSpec!!.quadSplit)
+        assertEquals(4, mirrorQuad.mirrorSpec!!.folds)
+
+        // KALEIDOSCOPE: folds 4..10 and advancing rotationDeg
+        val kaleidoFx = com.kidgamer0022.supernova.model.VideoEffect(
+            id = "fx_kaleido",
+            type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+            kernel = com.kidgamer0022.supernova.model.EffectKernel.KALEIDOSCOPE,
+            intensity = 0.85f,
+            paramA = 0.65f,
+            speed = 1.2f,
+            isEnabled = true
+        )
+        val k1 = eval(kaleidoFx, 400L)
+        val k2 = eval(kaleidoFx, 1400L)
+        assertNotNull(k1.mirrorSpec)
+        assertTrue(k1.mirrorSpec!!.isKaleidoscope)
+        assertTrue(k1.mirrorSpec!!.folds in 4..10)
+        assertTrue(kotlin.math.abs(k2.mirrorSpec!!.rotationDeg - k1.mirrorSpec!!.rotationDeg) > 1f)
+
+        // TILT_SHIFT: center tracks paramB and halfBand narrows as paramA rises
+        val tiltWide = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_tilt_w",
+                type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.TILT_SHIFT,
+                intensity = 0.8f,
+                paramA = 0.2f,
+                paramB = 0.25f,
+                isEnabled = true
+            ),
+            500L
+        )
+        val tiltNarrow = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_tilt_n",
+                type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.TILT_SHIFT,
+                intensity = 0.8f,
+                paramA = 0.9f,
+                paramB = 0.85f,
+                isEnabled = true
+            ),
+            500L
+        )
+        assertEquals(com.kidgamer0022.supernova.model.EffectKernel.TILT_SHIFT, tiltWide.blurKernelMode)
+        assertTrue(tiltNarrow.tiltShiftCenterFrac > tiltWide.tiltShiftCenterFrac)
+        assertTrue(tiltNarrow.tiltShiftHalfBandFrac < tiltWide.tiltShiftHalfBandFrac)
+
+        // FROSTED_GLASS sheen
+        val frostMod = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_frost",
+                type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.FROSTED_GLASS,
+                intensity = 0.85f,
+                paramA = 0.6f,
+                paramC = 0.7f,
+                isEnabled = true
+            ),
+            500L
+        )
+        assertEquals(com.kidgamer0022.supernova.model.EffectKernel.FROSTED_GLASS, frostMod.blurKernelMode)
+        assertTrue(frostMod.frostedGlassSheen > 0.2f)
+
+        // STARBURST and LIGHT_SWEEP bloom coupling
+        val starMod = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_star",
+                type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.STARBURST,
+                intensity = 0.85f,
+                colorHex = 0xFFFFE57FL,
+                paramC = 0.65f,
+                isEnabled = true
+            ),
+            500L
+        )
+        assertTrue(starMod.bloomIntensity > 0.4f)
+        assertEquals(0xFFFFE57FL, starMod.bloomColorHex)
+
+        val sweepMod = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_sweep",
+                type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.LIGHT_SWEEP,
+                intensity = 0.9f,
+                colorHex = 0xFF00E5FFL,
+                paramB = 0f,
+                speed = 1.0f,
+                isEnabled = true
+            ),
+            1600L // sweepProgress = (1.6*0.45)%1.45 - 0.22 = 0.50 (dead center)
+        )
+        assertTrue(sweepMod.bloomIntensity > 0.35f)
+        assertEquals(0xFF00E5FFL, sweepMod.bloomColorHex)
+
+        // OLD_FILM_SCRATCH, FILM_GRAIN, CRT_CURVATURE, and COLOR_PULSE
+        val oldFilmMod = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_oldfilm",
+                type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.OLD_FILM_SCRATCH,
+                intensity = 0.8f,
+                paramA = 0.6f,
+                isEnabled = true
+            ),
+            700L
+        )
+        assertNotNull(oldFilmMod.combinedColorMatrix)
+
+        val grainMod = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_grain",
+                type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.FILM_GRAIN,
+                intensity = 0.8f,
+                isEnabled = true
+            ),
+            700L
+        )
+        assertNotNull(grainMod.combinedColorMatrix)
+
+        val crtMod = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_crt",
+                type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.CRT_CURVATURE,
+                intensity = 0.85f,
+                paramA = 0.7f,
+                isEnabled = true
+            ),
+            700L
+        )
+        assertTrue(crtMod.scaleXMult > 1.03f)
+        assertTrue(crtMod.scaleYMult > 1.03f)
+        assertNotNull(crtMod.combinedColorMatrix)
+
+        val colorPulseMod = eval(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_pulse",
+                type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.COLOR_PULSE,
+                intensity = 0.9f,
+                colorHex = 0xFFFF00A8L,
+                isEnabled = true
+            ),
+            650L
+        )
+        assertTrue(colorPulseMod.bloomIntensity > 0.1f)
+        assertNotNull(colorPulseMod.combinedColorMatrix)
+    }
+
+    @Test
+    fun testTruePixelMeshWarpPixelateAndEdgeGlowModulation() {
+        fun evalFx(fx: com.kidgamer0022.supernova.model.VideoEffect, tMs: Long = 500L) =
+            com.kidgamer0022.supernova.engine.EffectCompositor.evaluateClipModulation(
+                effects = listOf(fx),
+                clipLocalMs = tMs,
+                globalTimeMs = tMs,
+                canvasW = 1080f,
+                canvasH = 1920f,
+                scaleRef = 1.0f
+            )
+
+        // 1. PIXELATE scales inversely with paramA and directly with intensity
+        val coarsePix = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_pix_coarse",
+                type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.PIXELATE,
+                intensity = 0.9f,
+                paramA = 0.2f,
+                isEnabled = true
+            )
+        )
+        val finePix = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_pix_fine",
+                type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.PIXELATE,
+                intensity = 0.9f,
+                paramA = 0.85f,
+                isEnabled = true
+            )
+        )
+        val lowIntPix = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_pix_low",
+                type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.PIXELATE,
+                intensity = 0.25f,
+                paramA = 0.2f,
+                isEnabled = true
+            )
+        )
+        assertTrue(coarsePix.pixelateBlockPx > 4f)
+        assertTrue(coarsePix.pixelateBlockPx > finePix.pixelateBlockPx)
+        assertTrue(coarsePix.pixelateBlockPx > lowIntPix.pixelateBlockPx)
+
+        // 2. WAVE_WARP, WATER_RIPPLE, LENS_DISTORTION (barrel vs pincushion), CRT_CURVATURE, and VORTEX_SWIRL
+        val waveMod = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_wave",
+                type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.WAVE_WARP,
+                intensity = 0.85f,
+                paramA = 0.6f,
+                paramC = 0.7f,
+                variantEnabled = true,
+                isEnabled = true
+            )
+        )
+        assertNotNull(waveMod.meshWarp)
+        assertTrue(waveMod.meshWarp!!.isActive)
+        assertTrue(waveMod.meshWarp!!.verticalWave)
+        assertTrue(waveMod.meshWarp!!.waveAmpFrac > 0.005f)
+
+        val rippleMod = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_ripple",
+                type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.WATER_RIPPLE,
+                intensity = 0.85f,
+                paramA = 0.55f,
+                paramC = 0.6f,
+                isEnabled = true
+            )
+        )
+        assertNotNull(rippleMod.meshWarp)
+        assertTrue(rippleMod.meshWarp!!.isActive)
+        assertTrue(rippleMod.meshWarp!!.rippleAmpFrac > 0.005f)
+
+        val barrelMod = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_lens_b",
+                type = com.kidgamer0022.supernova.model.EffectType.LENS_DISTORTION,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.LENS_DISTORTION,
+                intensity = 0.9f,
+                paramA = 0.7f,
+                variantEnabled = false,
+                isEnabled = true
+            )
+        )
+        val pincushionMod = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_lens_p",
+                type = com.kidgamer0022.supernova.model.EffectType.LENS_DISTORTION,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.LENS_DISTORTION,
+                intensity = 0.9f,
+                paramA = 0.7f,
+                variantEnabled = true,
+                isEnabled = true
+            )
+        )
+        assertNotNull(barrelMod.meshWarp)
+        assertNotNull(pincushionMod.meshWarp)
+        assertTrue(barrelMod.meshWarp!!.lensStrength > 0f)
+        assertTrue(pincushionMod.meshWarp!!.lensStrength < 0f)
+
+        val crtMesh = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_crt_mesh",
+                type = com.kidgamer0022.supernova.model.EffectType.LENS_DISTORTION,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.CRT_CURVATURE,
+                intensity = 0.85f,
+                paramA = 0.65f,
+                isEnabled = true
+            )
+        )
+        assertNotNull(crtMesh.meshWarp)
+        assertTrue(crtMesh.meshWarp!!.lensStrength > 0f)
+
+        val swirlCw = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_swirl_cw",
+                type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.VORTEX_SWIRL,
+                intensity = 0.85f,
+                paramA = 0.65f,
+                variantEnabled = false,
+                isEnabled = true
+            )
+        )
+        val swirlCcw = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_swirl_ccw",
+                type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.VORTEX_SWIRL,
+                intensity = 0.85f,
+                paramA = 0.65f,
+                variantEnabled = true,
+                isEnabled = true
+            )
+        )
+        assertNotNull(swirlCw.meshWarp)
+        assertNotNull(swirlCcw.meshWarp)
+        assertTrue(swirlCw.meshWarp!!.vortexTwistDeg > 5f)
+        assertTrue(swirlCcw.meshWarp!!.vortexTwistDeg < -5f)
+
+        // 3. NEON_EDGES and SKETCH_CONTOUR EdgeGlowSpec population
+        val neonMod = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_neon",
+                type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.NEON_EDGES,
+                intensity = 0.88f,
+                colorHex = 0xFF00F0FFL,
+                secondaryColorHex = 0xFFFF00A8L,
+                isEnabled = true
+            )
+        )
+        assertNotNull(neonMod.edgeGlow)
+        assertEquals(com.kidgamer0022.supernova.model.EffectKernel.NEON_EDGES, neonMod.edgeGlow!!.mode)
+        assertEquals(0xFF00F0FFL, neonMod.edgeGlow!!.colorHex)
+        assertEquals(0xFFFF00A8L, neonMod.edgeGlow!!.secondaryColorHex)
+
+        val sketchMod = evalFx(
+            com.kidgamer0022.supernova.model.VideoEffect(
+                id = "fx_sketch",
+                type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+                kernel = com.kidgamer0022.supernova.model.EffectKernel.SKETCH_CONTOUR,
+                intensity = 0.88f,
+                colorHex = 0xFF1F2430L,
+                isEnabled = true
+            )
+        )
+        assertNotNull(sketchMod.edgeGlow)
+        assertEquals(com.kidgamer0022.supernova.model.EffectKernel.SKETCH_CONTOUR, sketchMod.edgeGlow!!.mode)
+        assertEquals(0xFF1F2430L, sketchMod.edgeGlow!!.colorHex)
+
+        // 4. PixelEffectEngine.buildMeshVertices displaces interior vertices relative to identity grid
+        val identityVerts = com.kidgamer0022.supernova.engine.PixelEffectEngine.buildMeshVertices(
+            destLeft = 0f,
+            destTop = 0f,
+            destRight = 200f,
+            destBottom = 200f,
+            meshSpec = com.kidgamer0022.supernova.engine.MeshWarpSpec()
+        )
+        val warpedVerts = com.kidgamer0022.supernova.engine.PixelEffectEngine.buildMeshVertices(
+            destLeft = 0f,
+            destTop = 0f,
+            destRight = 200f,
+            destBottom = 200f,
+            meshSpec = waveMod.meshWarp!!
+        )
+        val midVertexIdx = ((com.kidgamer0022.supernova.engine.PixelEffectEngine.MESH_ROWS / 2) *
+            (com.kidgamer0022.supernova.engine.PixelEffectEngine.MESH_COLS + 1) +
+            (com.kidgamer0022.supernova.engine.PixelEffectEngine.MESH_COLS / 2)) * 2
+        val maxDelta = (0 until identityVerts.size step 2).maxOf { i ->
+            kotlin.math.hypot(warpedVerts[i] - identityVerts[i], warpedVerts[i + 1] - identityVerts[i + 1])
+        }
+        assertTrue("Expected noticeable mesh deformation, got $maxDelta", maxDelta > 1.5f)
+        assertTrue(identityVerts[midVertexIdx] == 100f && identityVerts[midVertexIdx + 1] == 100f)
+
+        // 5. Smoke-test Sobel edge bitmap extraction & draw methods on a Robolectric Bitmap + Canvas
+        val srcBmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+        val srcCanvas = android.graphics.Canvas(srcBmp)
+        srcCanvas.drawColor(android.graphics.Color.BLACK)
+        val boxPaint = android.graphics.Paint().apply { color = android.graphics.Color.WHITE }
+        srcCanvas.drawRect(16f, 16f, 48f, 48f, boxPaint)
+
+        val edgeBmp = com.kidgamer0022.supernova.engine.PixelEffectEngine.getOrBuildEdgeBitmap(srcBmp, neonMod.edgeGlow!!)
+        assertNotNull(edgeBmp)
+        var nonTransparentCount = 0
+        val outPixels = IntArray(edgeBmp!!.width * edgeBmp.height)
+        edgeBmp.getPixels(outPixels, 0, edgeBmp.width, 0, 0, edgeBmp.width, edgeBmp.height)
+        for (px in outPixels) {
+            if (android.graphics.Color.alpha(px) > 10) nonTransparentCount++
+        }
+        assertTrue("Expected Sobel detector to light up white box boundary", nonTransparentCount > 20)
+
+        val dstBmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+        val dstCanvas = android.graphics.Canvas(dstBmp)
+        val rect = android.graphics.RectF(0f, 0f, 64f, 64f)
+        com.kidgamer0022.supernova.engine.PixelEffectEngine.drawProcessedBitmap(
+            canvas = dstCanvas,
+            bitmap = srcBmp,
+            destRect = rect,
+            alpha = 1f,
+            colorFilter = null,
+            modulation = coarsePix,
+            blurRadiusOverridePx = 0f
+        )
+        com.kidgamer0022.supernova.engine.PixelEffectEngine.drawPyramidBlurPass(
+            canvas = dstCanvas,
+            bitmap = srcBmp,
+            destRect = rect,
+            radiusPx = 8f,
+            alpha = 0.6f,
+            colorFilter = null,
+            blendModeScreen = true,
+            meshSpec = waveMod.meshWarp
+        )
+        com.kidgamer0022.supernova.engine.PixelEffectEngine.drawEdgeDetectPass(
+            canvas = dstCanvas,
+            bitmap = srcBmp,
+            destRect = rect,
+            edgeSpec = neonMod.edgeGlow!!,
+            baseAlpha = 1f,
+            meshSpec = waveMod.meshWarp
+        )
+
+        srcBmp.recycle()
+        dstBmp.recycle()
+    }
 }
+
 

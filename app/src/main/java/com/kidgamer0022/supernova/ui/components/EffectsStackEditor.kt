@@ -335,6 +335,11 @@ internal fun EffectCard(
     val previewPrimary = if (previewLinked) accent else Color(preset?.defaultColorHex ?: effect.colorHex)
     val previewSecondary = if (previewLinked) secondaryAccent else Color(preset?.defaultSecondaryColorHex ?: effect.secondaryColorHex)
     val previewSpeed = if (previewLinked) effect.speed else (preset?.defaultSpeed ?: 1.0f)
+    val previewIntensity = if (previewLinked) effect.intensity else (preset?.defaultIntensity ?: 0.8f)
+    val previewParamA = if (previewLinked) effect.paramA else (preset?.defaultParamA ?: 0.5f)
+    val previewParamB = if (previewLinked) effect.paramB else (preset?.defaultParamB ?: 0.5f)
+    val previewParamC = if (previewLinked) effect.paramC else (preset?.defaultParamC ?: 0.5f)
+    val previewVariant = if (previewLinked) effect.variantEnabled else (preset?.defaultVariantEnabled ?: false)
 
     Column(
         modifier = Modifier
@@ -366,8 +371,8 @@ internal fun EffectCard(
                         color = palette.darkBg,
                         border = BorderStroke(1.dp, palette.border),
                         modifier = Modifier
-                            .width(92.dp)
-                            .height(48.dp)
+                            .width(108.dp)
+                            .height(56.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onUpdate(effect.copy(isEnabled = !effect.isEnabled)) }
                     ) {
@@ -379,6 +384,11 @@ internal fun EffectCard(
                                 speed = previewSpeed,
                                 idSeed = "hdr_${effect.id}",
                                 animate = effect.isEnabled && previewPlaying,
+                                intensity = previewIntensity,
+                                paramA = previewParamA,
+                                paramB = previewParamB,
+                                paramC = previewParamC,
+                                variantEnabled = previewVariant,
                                 modifier = Modifier.fillMaxSize()
                             )
                             if (!effect.isEnabled) {
@@ -432,8 +442,9 @@ internal fun EffectCard(
                             }
                         }
                         Spacer(modifier = Modifier.height(2.dp))
+                        val kernelBadge = remember(effect.effectiveKernel) { kernelBadgeLabel(effect.effectiveKernel) }
                         Text(
-                            text = preset?.description ?: "${effect.effectiveCategory} • Clip Effect",
+                            text = "$kernelBadge • ${preset?.description ?: effect.effectiveCategory}",
                             color = palette.textMuted,
                             fontSize = 11.sp,
                             maxLines = 1,
@@ -441,12 +452,13 @@ internal fun EffectCard(
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         Surface(
                             shape = CircleShape,
                             color = palette.surfaceVariant,
                             border = BorderStroke(1.dp, palette.border),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .clickable { resetToDefaults() }
@@ -467,6 +479,7 @@ internal fun EffectCard(
                             color = palette.surfaceVariant,
                             border = BorderStroke(1.dp, palette.border),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .clickable(onClick = onDelete)
