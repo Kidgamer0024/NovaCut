@@ -640,9 +640,10 @@ object VideoExporter {
                 canvas.scale(sx, sy)
                 canvas.translate(-pivX, -pivY)
 
+                val layerBoundMult = if (fxMod.copyBackground != null) 3.5f else 1f
                 val blendLayerPaint = createExportBlendPaint(clip)
                 val blendLayerId = if (blendLayerPaint != null) {
-                    canvas.saveLayer(-clipBoundW, -clipBoundH, clipBoundW, clipBoundH, blendLayerPaint)
+                    canvas.saveLayer(-clipBoundW * layerBoundMult, -clipBoundH * layerBoundMult, clipBoundW * layerBoundMult, clipBoundH * layerBoundMult, blendLayerPaint)
                 } else -1
 
                 if (evaluatedMask != null) {
@@ -653,15 +654,19 @@ object VideoExporter {
                     canvas.rotate(-evaluatedMask.rotation)
                     canvas.translate(-evaluatedMask.positionX * scaleRef, -evaluatedMask.positionY * scaleRef)
                 }
+                val allowExpandOutsideClip = wipeFraction >= 0.999f &&
+                    (fxMod.copyBackground != null || fxMod.depth3d != null)
                 canvas.save()
-                canvas.clipRect(-clipBoundW / 2f, -clipBoundH / 2f, -clipBoundW / 2f + clipBoundW * wipeFraction, clipBoundH / 2f)
+                if (!allowExpandOutsideClip) {
+                    canvas.clipRect(-clipBoundW / 2f, -clipBoundH / 2f, -clipBoundW / 2f + clipBoundW * wipeFraction, clipBoundH / 2f)
+                }
 
                 val needsVectorLayer = fxMod.combinedColorMatrix != null &&
                     clip.type != ClipType.VIDEO_SAMPLE &&
                     clip.type != ClipType.COLOR_BG
                 val vecColorLayerId = if (needsVectorLayer) {
                     val vecPaint = Paint().apply { this.colorFilter = colorFilter }
-                    canvas.saveLayer(-clipBoundW, -clipBoundH, clipBoundW, clipBoundH, vecPaint)
+                    canvas.saveLayer(-clipBoundW * layerBoundMult, -clipBoundH * layerBoundMult, clipBoundW * layerBoundMult, clipBoundH * layerBoundMult, vecPaint)
                 } else -1
 
                 if (!applyModulations) {
@@ -789,6 +794,47 @@ object VideoExporter {
                         hasMotion || hasRadial -> (passOpacity * 0.64f).coerceIn(0.20f, 0.90f)
                         else -> passOpacity
                     }
+
+                    // 0. Copy Background synchronized mirror echoes behind object
+                    fxMod.copyBackground?.let { copyBg ->
+                        val isVectorType = clip.type != ClipType.VIDEO_SAMPLE &&
+                            clip.type != ClipType.COLOR_BG &&
+                            clip.type != ClipType.MODEL_3D
+                        for (inst in copyBg.instances.asReversed()) {
+                            val mirrorAlpha = (passOpacity * inst.alphaMultiplier).coerceIn(0.02f, 0.98f)
+                            val mirrorCm = EffectCompositor.createCopyBgTintMatrix(
+                                baseCm = combinedCm,
+                                primaryHex = copyBg.primaryColorHex,
+                                secondaryHex = copyBg.secondaryColorHex,
+                                tintMix = copyBg.tintMix,
+                                mirrorIndex = inst.mirrorIndex
+                            )
+                            val mirrorFilter = if (mirrorCm != null) {
+                                ColorMatrixColorFilter(ColorMatrix(mirrorCm))
+                            } else {
+                                colorFilter
+                            }
+                            canvas.save()
+                            canvas.translate(inst.offsetX, inst.offsetY)
+                            canvas.rotate(inst.rotationDeg)
+                            canvas.scale(inst.scaleX, inst.scaleY)
+                            val vecMirrorLayer = if (isVectorType && mirrorCm != null) {
+                                canvas.saveLayer(
+                                    -clipBoundW * layerBoundMult,
+                                    -clipBoundH * layerBoundMult,
+                                    clipBoundW * layerBoundMult,
+                                    clipBoundH * layerBoundMult,
+                                    Paint().apply { this.colorFilter = mirrorFilter }
+                                )
+                            } else -1
+                            drawWithDepthIfActive(mirrorAlpha, mirrorFilter)
+                            if (vecMirrorLayer >= 0) {
+                                canvas.restoreToCount(vecMirrorLayer)
+                            }
+                            canvas.restore()
+                        }
+                    }
+
                     drawWithDepthIfActive(coreAlpha)
 
                     if (hasBlur) {
@@ -2233,6 +2279,9 @@ object VideoExporter {
                         canvas.drawRect(xOff - beamW / 2f, -canvasH, xOff + beamW / 2f, canvasH, p)
                         canvas.restore()
                     }
+                }
+                EffectKernel.DEPTH_3D_EXTRUDE, EffectKernel.COPY_BACKGROUND -> {
+                    // Rendered directly behind/around the clip inside renderClipPass
                 }
             }
         }

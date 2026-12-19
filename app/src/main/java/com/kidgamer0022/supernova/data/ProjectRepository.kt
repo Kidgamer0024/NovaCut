@@ -2418,21 +2418,54 @@ class ProjectRepository(
         clipId: String,
         effectId: String,
         startOffsetMs: Long,
-        durationMs: Long?
+        durationMs: Long?,
+        extendClipToFit: Boolean = true
     ) {
         val cur = _currentProject.value
         val clip = cur.findClip(clipId) ?: return
-        val maxDur = clip.durationMs.coerceAtLeast(300L)
-        val clampedStart = startOffsetMs.coerceIn(0L, (maxDur - 200L).coerceAtLeast(0L))
-        val clampedDuration = durationMs?.coerceIn(200L, (maxDur - clampedStart).coerceAtLeast(200L))
-        updateClip(clipId, "Move Effect Window", coalesceIntervalMs = 150L) { c ->
-            c.copy(
-                effects = c.effects.map { fx ->
-                    if (fx.id == effectId) fx.copy(startOffsetMs = clampedStart, durationMs = clampedDuration)
-                    else fx
+        val baseClipDur = clip.durationMs.coerceAtLeast(300L)
+        val clampedStart = if (extendClipToFit) {
+            startOffsetMs.coerceIn(0L, 600_000L)
+        } else {
+            startOffsetMs.coerceIn(0L, (baseClipDur - 200L).coerceAtLeast(0L))
+        }
+        val clampedDuration = durationMs?.coerceIn(200L, 600_000L)
+        val requiredClipDur = when {
+            clampedDuration != null -> clampedStart + clampedDuration
+            extendClipToFit && clampedStart + 1000L > baseClipDur -> clampedStart + 1000L
+            else -> baseClipDur
+        }
+        val newClipDur = if (extendClipToFit && requiredClipDur > clip.durationMs) {
+            requiredClipDur
+        } else {
+            clip.durationMs
+        }
+        val updatedTracks = cur.tracks.map { track ->
+            track.copy(
+                clips = track.clips.map { c ->
+                    if (c.id == clipId) {
+                        c.copy(
+                            durationMs = newClipDur,
+                            effects = c.effects.map { fx ->
+                                if (fx.id == effectId) fx.copy(startOffsetMs = clampedStart, durationMs = clampedDuration)
+                                else fx
+                            }
+                        )
+                    } else {
+                        c
+                    }
                 }
             )
         }
+        val maxEnd = updatedTracks.flatMap { it.clips }.maxOfOrNull { it.endTimeMs } ?: cur.durationMs
+        updateCurrentProject(
+            cur.copy(
+                tracks = updatedTracks,
+                durationMs = maxOf(cur.durationMs, maxEnd)
+            ),
+            "Move Effect Window",
+            coalesceIntervalMs = 150L
+        )
     }
 
     fun reorderEffect(clipId: String, effectId: String, moveUp: Boolean): Boolean {

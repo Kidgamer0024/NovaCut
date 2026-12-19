@@ -276,6 +276,14 @@ object ProjectJsonCodec {
                 put("depthShadowStrength", eff.depthShadowStrength.toDouble())
                 put("depthRimLight", eff.depthRimLight.toDouble())
                 put("depthAutoOrbit", eff.depthAutoOrbit)
+                put("copyBgMirrorCount", eff.copyBgMirrorCount)
+                put("copyBgLayoutMode", eff.copyBgLayoutMode)
+                put("copyBgSpread", eff.copyBgSpread.toDouble())
+                put("copyBgScaleStep", eff.copyBgScaleStep.toDouble())
+                put("copyBgAngleDeg", eff.copyBgAngleDeg.toDouble())
+                put("copyBgOpacityDecay", eff.copyBgOpacityDecay.toDouble())
+                put("copyBgFlipAlternate", eff.copyBgFlipAlternate)
+                put("copyBgTintMix", eff.copyBgTintMix.toDouble())
             })
         }
         obj.put("effects", effectsArr)
@@ -550,7 +558,15 @@ object ProjectJsonCodec {
                     depthPerspective = eObj.optDouble("depthPerspective", 0.55).toFloat(),
                     depthShadowStrength = eObj.optDouble("depthShadowStrength", 0.60).toFloat(),
                     depthRimLight = eObj.optDouble("depthRimLight", 0.65).toFloat(),
-                    depthAutoOrbit = eObj.optBoolean("depthAutoOrbit", false)
+                    depthAutoOrbit = eObj.optBoolean("depthAutoOrbit", false),
+                    copyBgMirrorCount = eObj.optInt("copyBgMirrorCount", 2).coerceIn(1, 12),
+                    copyBgLayoutMode = eObj.optString("copyBgLayoutMode", "Flip H").ifBlank { "Flip H" },
+                    copyBgSpread = eObj.optDouble("copyBgSpread", 0.55).toFloat(),
+                    copyBgScaleStep = eObj.optDouble("copyBgScaleStep", 0.90).toFloat(),
+                    copyBgAngleDeg = eObj.optDouble("copyBgAngleDeg", 0.0).toFloat(),
+                    copyBgOpacityDecay = eObj.optDouble("copyBgOpacityDecay", 0.68).toFloat(),
+                    copyBgFlipAlternate = eObj.optBoolean("copyBgFlipAlternate", true),
+                    copyBgTintMix = eObj.optDouble("copyBgTintMix", 0.24).toFloat()
                 )
             }
         }

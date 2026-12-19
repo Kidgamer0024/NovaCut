@@ -34,6 +34,24 @@ data class Depth3dModulationSpec(
     val animPhaseRad: Float
 )
 
+data class CopyBgInstanceSpec(
+    val offsetX: Float,
+    val offsetY: Float,
+    val scaleX: Float,
+    val scaleY: Float,
+    val rotationDeg: Float,
+    val alphaMultiplier: Float,
+    val mirrorIndex: Int
+)
+
+data class CopyBackgroundModulationSpec(
+    val instances: List<CopyBgInstanceSpec>,
+    val primaryColorHex: Long,
+    val secondaryColorHex: Long,
+    val tintMix: Float,
+    val intensity: Float
+)
+
 data class EffectClipModulation(
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
@@ -55,6 +73,7 @@ data class EffectClipModulation(
     val rgbSplitSecondaryHex: Long = 0xFFFF2E63L,
     val glitchSlices: List<GlitchSliceSpec> = emptyList(),
     val depth3d: Depth3dModulationSpec? = null,
+    val copyBackground: CopyBackgroundModulationSpec? = null,
     val combinedColorMatrix: FloatArray? = null
 ) {
     val hasTransformModulation: Boolean
@@ -107,6 +126,7 @@ object EffectCompositor {
         var rgbSplitSecondaryHex = 0xFFFF2E63L
         val glitchSlices = mutableListOf<GlitchSliceSpec>()
         var depth3dSpec: Depth3dModulationSpec? = null
+        var copyBackgroundSpec: CopyBackgroundModulationSpec? = null
         var colorMatrix: FloatArray? = null
 
         for (effect in active) {
@@ -383,6 +403,152 @@ object EffectCompositor {
                     )
                 }
 
+                EffectKernel.COPY_BACKGROUND -> {
+                    val mirrorCount = effect.copyBgMirrorCount.coerceIn(1, 12)
+                    val spread = effect.copyBgSpread.coerceIn(0f, 1.8f)
+                    val scaleStep = effect.copyBgScaleStep.coerceIn(0.25f, 1.6f)
+                    val baseAngleDeg = effect.copyBgAngleDeg.coerceIn(-180f, 180f)
+                    val opacityDecay = effect.copyBgOpacityDecay.coerceIn(0.10f, 1.0f)
+                    val flipAlt = effect.copyBgFlipAlternate
+                    val tintMix = effect.copyBgTintMix.coerceIn(0f, 1f)
+                    val unitDim = (minOf(canvasW, canvasH).coerceAtLeast(120f) * 0.42f)
+                    val secHex = if (effect.secondaryColorHex != 0L) {
+                        effect.secondaryColorHex
+                    } else {
+                        effect.colorHex
+                    }
+                    val tiledOffsets = listOf(
+                        -1 to 0, 1 to 0, 0 to -1, 0 to 1,
+                        -1 to -1, 1 to -1, -1 to 1, 1 to 1,
+                        -2 to 0, 2 to 0, 0 to -2, 0 to 2
+                    )
+                    val instances = ArrayList<CopyBgInstanceSpec>(mirrorCount)
+                    val animShift = if (alt) sin(timePhase * 1.6f) * 0.08f else 0f
+                    val effSpread = (spread + animShift).coerceAtLeast(0f)
+
+                    for (idx in 0 until mirrorCount) {
+                        var ox = 0f
+                        var oy = 0f
+                        var sx = 1f
+                        var sy = 1f
+                        var rot = 0f
+                        var ringDepth = 0f
+
+                        when (effect.copyBgLayoutMode) {
+                            "Flip V" -> {
+                                val ring = (idx / 2) + 1
+                                val side = if (idx % 2 == 0) -1f else 1f
+                                val dist = unitDim * (0.20f + effSpread * 0.85f) * ring
+                                val angDeg = baseAngleDeg + 90f + if (alt) cos(timePhase * 1.5f + idx) * 7f else 0f
+                                val angRad = Math.toRadians(angDeg.toDouble()).toFloat()
+                                ox = cos(angRad) * side * dist
+                                oy = sin(angRad) * side * dist
+                                val mScale = scaleStep.pow(ring.toFloat())
+                                sx = mScale
+                                sy = if (flipAlt && (ring % 2 == 1)) -mScale else mScale
+                                rot = if (alt) cos(timePhase * 1.3f + idx) * 4f else 0f
+                                ringDepth = (ring - 1).toFloat()
+                            }
+                            "Quad" -> {
+                                val corners = arrayOf(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f)
+                                val (cxSign, cySign) = corners[idx % 4]
+                                val ring = (idx / 4) + 1
+                                val dist = unitDim * (0.18f + effSpread * 0.78f) * ring
+                                val angDeg = baseAngleDeg + if (alt) sin(timePhase * 1.2f) * 14f else 0f
+                                val angRad = Math.toRadians(angDeg.toDouble()).toFloat()
+                                val rawX = cxSign * dist
+                                val rawY = cySign * dist
+                                ox = rawX * cos(angRad) - rawY * sin(angRad)
+                                oy = rawX * sin(angRad) + rawY * cos(angRad)
+                                val mScale = scaleStep.pow(ring.toFloat())
+                                sx = if (flipAlt && cxSign < 0f) -mScale else mScale
+                                sy = if (flipAlt && cySign < 0f) -mScale else mScale
+                                rot = if (alt) sin(timePhase * 1.4f + idx) * 5f else 0f
+                                ringDepth = (ring - 1).toFloat()
+                            }
+                            "Radial" -> {
+                                val ringSize = minOf(mirrorCount, 8)
+                                val ring = (idx / ringSize) + 1
+                                val slotInRing = idx % ringSize
+                                val slotTotal = if (ring == 1) ringSize else (mirrorCount - ringSize).coerceAtLeast(1)
+                                val orbitOffset = if (alt) timePhase * 28f else 0f
+                                val thetaDeg = baseAngleDeg + (360f / slotTotal) * slotInRing + orbitOffset
+                                val thetaRad = Math.toRadians(thetaDeg.toDouble()).toFloat()
+                                val dist = unitDim * (0.24f + effSpread * 0.85f) * (1f + (ring - 1) * 0.52f)
+                                ox = cos(thetaRad) * dist
+                                oy = sin(thetaRad) * dist
+                                val mScale = scaleStep.pow(ring.toFloat())
+                                sx = if (flipAlt && (idx % 2 == 1)) -mScale else mScale
+                                sy = mScale
+                                rot = thetaDeg - baseAngleDeg
+                                ringDepth = (ring - 1).toFloat() + idx * 0.08f
+                            }
+                            "Stack" -> {
+                                val step = idx + 1
+                                val dist = unitDim * effSpread * 0.48f * step
+                                val angDeg = baseAngleDeg + if (alt) sin(timePhase * 1.4f + idx * 0.5f) * 9f else 0f
+                                val angRad = Math.toRadians(angDeg.toDouble()).toFloat()
+                                ox = cos(angRad) * dist
+                                oy = sin(angRad) * dist
+                                val mScale = scaleStep.pow(step.toFloat())
+                                sx = if (flipAlt && (step % 2 == 1)) -mScale else mScale
+                                sy = mScale
+                                rot = if (alt) sin(timePhase * 1.2f + step) * 6f else 0f
+                                ringDepth = idx.toFloat() * 0.7f
+                            }
+                            "Tiled" -> {
+                                val (gx, gy) = tiledOffsets[idx % tiledOffsets.size]
+                                val tileStep = unitDim * (0.34f + effSpread * 0.92f)
+                                val angDeg = baseAngleDeg + if (alt) sin(timePhase * 1.1f) * 6f else 0f
+                                val angRad = Math.toRadians(angDeg.toDouble()).toFloat()
+                                val rawX = gx * tileStep
+                                val rawY = gy * tileStep
+                                ox = rawX * cos(angRad) - rawY * sin(angRad)
+                                oy = rawX * sin(angRad) + rawY * cos(angRad)
+                                sx = if (flipAlt && (abs(gx) % 2 == 1)) -scaleStep else scaleStep
+                                sy = if (flipAlt && (abs(gy) % 2 == 1)) -scaleStep else scaleStep
+                                rot = if (alt) cos(timePhase * 1.3f + idx) * 3f else 0f
+                                ringDepth = (abs(gx) + abs(gy) - 1).coerceAtLeast(0).toFloat()
+                            }
+                            else -> { // "Flip H" default
+                                val ring = (idx / 2) + 1
+                                val side = if (idx % 2 == 0) -1f else 1f
+                                val dist = unitDim * (0.20f + effSpread * 0.85f) * ring
+                                val angDeg = baseAngleDeg + if (alt) sin(timePhase * 1.5f + idx) * 7f else 0f
+                                val angRad = Math.toRadians(angDeg.toDouble()).toFloat()
+                                ox = cos(angRad) * side * dist
+                                oy = sin(angRad) * side * dist
+                                val mScale = scaleStep.pow(ring.toFloat())
+                                sx = if (flipAlt && (ring % 2 == 1)) -mScale else mScale
+                                sy = mScale
+                                rot = if (alt) sin(timePhase * 1.3f + idx) * 4f else 0f
+                                ringDepth = (ring - 1).toFloat()
+                            }
+                        }
+
+                        val alphaMult = (intensity * opacityDecay.pow(1f + ringDepth * 0.45f)).coerceIn(0.05f, 0.96f)
+                        instances.add(
+                            CopyBgInstanceSpec(
+                                offsetX = ox,
+                                offsetY = oy,
+                                scaleX = sx,
+                                scaleY = sy,
+                                rotationDeg = rot,
+                                alphaMultiplier = alphaMult,
+                                mirrorIndex = idx
+                            )
+                        )
+                    }
+
+                    copyBackgroundSpec = CopyBackgroundModulationSpec(
+                        instances = instances,
+                        primaryColorHex = effect.colorHex,
+                        secondaryColorHex = secHex,
+                        tintMix = tintMix,
+                        intensity = intensity
+                    )
+                }
+
                 else -> {
                     // Pure overlay kernels handled in EffectRenderer / VideoExporter overlay pass
                 }
@@ -414,6 +580,7 @@ object EffectCompositor {
             rgbSplitSecondaryHex = rgbSplitSecondaryHex,
             glitchSlices = glitchSlices,
             depth3d = depth3dSpec,
+            copyBackground = copyBackgroundSpec,
             combinedColorMatrix = colorMatrix
         )
     }
@@ -452,6 +619,29 @@ object EffectCompositor {
         0f, 0f, bKeep, 0f, 0f,
         0f, 0f, 0f, 1f, 0f
     )
+
+    fun createCopyBgTintMatrix(
+        baseCm: FloatArray?,
+        primaryHex: Long,
+        secondaryHex: Long,
+        tintMix: Float,
+        mirrorIndex: Int
+    ): FloatArray? {
+        val mix = tintMix.coerceIn(0f, 1f)
+        if (mix <= 0.01f) return baseCm
+        val hex = if (mirrorIndex % 2 == 0 || secondaryHex == 0L) primaryHex else secondaryHex
+        val r = ((hex shr 16) and 0xFFL) / 255f
+        val g = ((hex shr 8) and 0xFFL) / 255f
+        val b = (hex and 0xFFL) / 255f
+        val keep = (1f - mix * 0.72f).coerceIn(0.15f, 1f)
+        val tintMat = floatArrayOf(
+            keep + r * mix * 0.55f, 0f, 0f, 0f, r * 72f * mix,
+            0f, keep + g * mix * 0.55f, 0f, 0f, g * 72f * mix,
+            0f, 0f, keep + b * mix * 0.55f, 0f, b * 72f * mix,
+            0f, 0f, 0f, 1f, 0f
+        )
+        return combineColorMatrices(baseCm, tintMat)
+    }
 
     private fun createClarityContrastMatrix(contrastBoost: Float, satBoost: Float): FloatArray {
         val c = (1f + contrastBoost).coerceIn(0.6f, 2.2f)

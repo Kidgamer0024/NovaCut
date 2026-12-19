@@ -5279,4 +5279,298 @@ class MotionCutTest {
         assertEquals(18, decodedFx.depthSlices)
         assertTrue(decodedFx.depthAutoOrbit)
     }
+
+    @Test
+    fun testPositionLocksHoldAcrossMultiTouchSubDegreeRotateAndZDepth() {
+        val repo = ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+        val clip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "lock_invariant_clip",
+            trackId = "",
+            title = "Locked Layer",
+            startTimeMs = 0L,
+            durationMs = 3000L
+        )
+        vm.addClip(clip)
+        vm.selectClip(clip.id)
+        vm.seek(500L)
+        vm.setMovePosition(42f, -28f, 0f)
+
+        // 1. Scale Position Lock blocks pan both on multi-touch zero-zoom frames and tiny zoom deltas
+        vm.setScalePositionLocked(true)
+        vm.updateClipTransform(clip.id, panX = 35f, panY = -19f, zoom = 1.0f, rot = 0f, isMultiTouch = true)
+        vm.updateClipTransform(clip.id, panX = 20f, panY = 15f, zoom = 1.0005f, rot = 0f, isMultiTouch = false)
+        var t = vm.currentProject.value.findClip(clip.id)!!.baseTransform
+        assertEquals(42f, t.positionX, 0.01f)
+        assertEquals(-28f, t.positionY, 0.01f)
+        assertTrue(t.scaleX > 1.0004f)
+        vm.setScalePositionLocked(false)
+
+        // 2. Rotate Position Lock blocks pan on multi-touch pause frames and sub-degree rotation deltas
+        vm.setRotatePositionLocked(true)
+        vm.updateClipTransform(clip.id, panX = -60f, panY = 44f, zoom = 1.0f, rot = 0f, isMultiTouch = true)
+        vm.updateClipTransform(clip.id, panX = -25f, panY = 18f, zoom = 1.0f, rot = 0.01f, isMultiTouch = false)
+        t = vm.currentProject.value.findClip(clip.id)!!.baseTransform
+        assertEquals(42f, t.positionX, 0.01f)
+        assertEquals(-28f, t.positionY, 0.01f)
+        assertEquals(0.01f, t.rotation, 0.002f)
+
+        // 3. Z Depth Lock preserves XY position while still changing positionZ and perspective scale
+        vm.setZPositionLocked(true)
+        vm.adjustMoveDelta(deltaX = 55f, deltaY = -33f, deltaZ = 180f, respectZPositionLock = true)
+        vm.setMovePosition(posX = 999f, posY = -888f, posZ = 220f, respectZPositionLock = true)
+        t = vm.currentProject.value.findClip(clip.id)!!.baseTransform
+        assertEquals(42f, t.positionX, 0.01f)
+        assertEquals(-28f, t.positionY, 0.01f)
+        assertEquals(220f, t.positionZ, 0.01f)
+        assertTrue(com.kidgamer0022.supernova.engine.KeyframeEvaluator.perspectiveScaleForZ(t.positionZ) > 1f)
+    }
+
+    @Test
+    fun testEffectDurationExtensionGrowsClipAndProject() {
+        val repo = com.kidgamer0022.supernova.data.ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+
+        val clip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "clip_duration_ext_test",
+            title = "Sample Video",
+            startTimeMs = 0L,
+            durationMs = 3000L
+        )
+        vm.addClip(clip)
+        vm.selectClip(clip.id)
+
+        val fxPreset = com.kidgamer0022.supernova.data.EffectCatalog.findById("fx_copy_background")!!
+        vm.addEffectPreset(fxPreset)
+
+        val targetClip = repo.currentProject.value.findClip(clip.id)!!
+        val addedFx = targetClip.effects.first()
+        assertEquals(com.kidgamer0022.supernova.model.EffectKernel.COPY_BACKGROUND, addedFx.effectiveKernel)
+
+        // Increase duration of effect past initial clip duration (3000ms -> 8500ms total window)
+        vm.moveEffectWindow(effectId = addedFx.id, startOffsetMs = 1200L, durationMs = 7300L)
+
+        val updatedClip = repo.currentProject.value.findClip(clip.id)!!
+        val updatedFx = updatedClip.effects.first { it.id == addedFx.id }
+
+        assertEquals(1200L, updatedFx.startOffsetMs)
+        assertEquals(7300L, updatedFx.durationMs)
+        assertEquals(8500L, updatedClip.durationMs)
+        assertTrue(repo.currentProject.value.durationMs >= 8500L)
+        assertTrue(updatedFx.isActiveAt(8000L))
+        assertFalse(updatedFx.isActiveAt(9000L))
+    }
+
+    @Test
+    fun testCopyBackgroundEffectPresetModulationAndPersistence() {
+        val repo = com.kidgamer0022.supernova.data.ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+
+        val standardPreset = com.kidgamer0022.supernova.data.EffectCatalog.findById("fx_copy_background")!!
+        assertEquals(com.kidgamer0022.supernova.model.EffectKernel.COPY_BACKGROUND, standardPreset.kernel)
+        assertEquals(2, standardPreset.defaultCopyBgMirrorCount)
+        assertEquals("Flip H", standardPreset.defaultCopyBgLayoutMode)
+
+        val kaleidoPreset = com.kidgamer0022.supernova.data.EffectCatalog.findById("fx_copy_background_kaleido")!!
+        assertEquals(6, kaleidoPreset.defaultCopyBgMirrorCount)
+        assertEquals("Radial", kaleidoPreset.defaultCopyBgLayoutMode)
+
+        // Evaluate modulation for Flip H (2 mirrors)
+        val effectFlipH = com.kidgamer0022.supernova.model.VideoEffect(
+            id = "fx_cb_1",
+            customName = "Copy Background",
+            type = com.kidgamer0022.supernova.model.EffectType.WAVE_WARP,
+            kernel = com.kidgamer0022.supernova.model.EffectKernel.COPY_BACKGROUND,
+            intensity = 0.85f,
+            copyBgMirrorCount = 4,
+            copyBgLayoutMode = "Flip H",
+            copyBgSpread = 0.60f,
+            copyBgScaleStep = 0.90f,
+            copyBgFlipAlternate = true
+        )
+        val modH = com.kidgamer0022.supernova.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(effectFlipH),
+            clipLocalMs = 500L,
+            globalTimeMs = 500L,
+            canvasW = 400f,
+            canvasH = 400f,
+            scaleRef = 1.0f
+        )
+        val cbSpecH = modH.copyBackground
+        assertNotNull(cbSpecH)
+        assertEquals(4, cbSpecH!!.instances.size)
+        // Alternate flip makes scaleX negative on odd rings
+        assertTrue(cbSpecH.instances.any { it.scaleX < 0f })
+
+        // Evaluate modulation for Radial (6 mirrors)
+        val effectRadial = effectFlipH.copy(
+            id = "fx_cb_2",
+            copyBgMirrorCount = 6,
+            copyBgLayoutMode = "Radial"
+        )
+        val modRad = com.kidgamer0022.supernova.engine.EffectCompositor.evaluateClipModulation(
+            effects = listOf(effectRadial),
+            clipLocalMs = 500L,
+            globalTimeMs = 500L,
+            canvasW = 500f,
+            canvasH = 500f,
+            scaleRef = 1.0f
+        )
+        val cbSpecRad = modRad.copyBackground
+        assertNotNull(cbSpecRad)
+        assertEquals(6, cbSpecRad!!.instances.size)
+
+        // Roundtrip JSON serialization of all 8 copyBg* fields
+        val testClip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "clip_copy_bg_json",
+            title = "Mirrored Clip",
+            startTimeMs = 0L,
+            durationMs = 4000L,
+            effects = listOf(
+                effectFlipH.copy(
+                    copyBgMirrorCount = 8,
+                    copyBgLayoutMode = "Quad",
+                    copyBgSpread = 0.82f,
+                    copyBgScaleStep = 0.94f,
+                    copyBgAngleDeg = 45f,
+                    copyBgOpacityDecay = 0.72f,
+                    copyBgFlipAlternate = false,
+                    copyBgTintMix = 0.38f
+                )
+            )
+        )
+        vm.addClip(testClip)
+        val encoded = com.kidgamer0022.supernova.data.local.ProjectJsonCodec.encode(vm.currentProject.value)
+        val decoded = com.kidgamer0022.supernova.data.local.ProjectJsonCodec.decode(encoded)!!
+        val decodedFx = decoded.findClip("clip_copy_bg_json")!!.effects.first()
+        assertEquals(com.kidgamer0022.supernova.model.EffectKernel.COPY_BACKGROUND, decodedFx.effectiveKernel)
+        assertEquals(8, decodedFx.copyBgMirrorCount)
+        assertEquals("Quad", decodedFx.copyBgLayoutMode)
+        assertEquals(0.82f, decodedFx.copyBgSpread, 0.001f)
+        assertEquals(0.94f, decodedFx.copyBgScaleStep, 0.001f)
+        assertEquals(45f, decodedFx.copyBgAngleDeg, 0.001f)
+        assertEquals(0.72f, decodedFx.copyBgOpacityDecay, 0.001f)
+        assertFalse(decodedFx.copyBgFlipAlternate)
+        assertEquals(0.38f, decodedFx.copyBgTintMix, 0.001f)
+    }
+
+    @Test
+    fun testTimelineEffectMoveAndDurationAdjustment() {
+        val repo = com.kidgamer0022.supernova.data.ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+
+        val fx = com.kidgamer0022.supernova.model.VideoEffect(
+            id = "fx_timeline_drag",
+            customName = "Glow Pulse",
+            type = com.kidgamer0022.supernova.model.EffectType.GLOW,
+            startOffsetMs = 0L,
+            durationMs = 2000L
+        )
+        val clip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "clip_timeline_test",
+            title = "Test Clip",
+            startTimeMs = 0L,
+            durationMs = 4000L,
+            effects = listOf(fx)
+        )
+        vm.addClip(clip)
+
+        // 1. Move effect window across timeline (from 0ms offset to 1200ms offset)
+        vm.moveEffectWindow("clip_timeline_test", "fx_timeline_drag", startOffsetMs = 1200L, durationMs = 2000L)
+        var updatedClip = vm.currentProject.value.findClip("clip_timeline_test")!!
+        var updatedFx = updatedClip.effects.first { it.id == "fx_timeline_drag" }
+        assertEquals(1200L, updatedFx.startOffsetMs)
+        assertEquals(2000L, updatedFx.durationMs)
+        assertEquals(4000L, updatedClip.durationMs)
+
+        // 2. Adjust effect duration directly (extend duration from 2000ms to 5000ms in timeline)
+        // Since startOffset (1200ms) + duration (5000ms) = 6200ms > clip's 4000ms, the clip auto-extends!
+        vm.moveEffectWindow("clip_timeline_test", "fx_timeline_drag", startOffsetMs = 1200L, durationMs = 5000L)
+        updatedClip = vm.currentProject.value.findClip("clip_timeline_test")!!
+        updatedFx = updatedClip.effects.first { it.id == "fx_timeline_drag" }
+        assertEquals(1200L, updatedFx.startOffsetMs)
+        assertEquals(5000L, updatedFx.durationMs)
+        assertEquals(6200L, updatedClip.durationMs)
+        assertTrue(vm.currentProject.value.durationMs >= 6200L)
+
+        // 3. Move effect further right (e.g. to 3000ms offset with 5000ms duration -> clip reaches 8000ms)
+        vm.moveEffectWindow("clip_timeline_test", "fx_timeline_drag", startOffsetMs = 3000L, durationMs = 5000L)
+        updatedClip = vm.currentProject.value.findClip("clip_timeline_test")!!
+        updatedFx = updatedClip.effects.first { it.id == "fx_timeline_drag" }
+        assertEquals(3000L, updatedFx.startOffsetMs)
+        assertEquals(5000L, updatedFx.durationMs)
+        assertEquals(8000L, updatedClip.durationMs)
+        assertTrue(vm.currentProject.value.durationMs >= 8000L)
+    }
+
+    @Test
+    fun testClipDurationTrimAcrossAllMediaTypes() {
+        val repo = com.kidgamer0022.supernova.data.ProjectRepository()
+        val vm = com.kidgamer0022.supernova.ui.EditorViewModel(repository = repo)
+
+        val photoClip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "clip_photo",
+            title = "sunset.png",
+            type = com.kidgamer0022.supernova.model.ClipType.VIDEO_SAMPLE,
+            mediaUri = "file:///tmp/sunset.png",
+            startTimeMs = 0L,
+            durationMs = 3000L
+        )
+        val videoClip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "clip_video",
+            title = "take1.mp4",
+            type = com.kidgamer0022.supernova.model.ClipType.VIDEO_SAMPLE,
+            mediaUri = "file:///tmp/take1.mp4",
+            startTimeMs = 1000L,
+            durationMs = 4000L
+        )
+        val gifClip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "clip_gif",
+            title = "loop.gif",
+            type = com.kidgamer0022.supernova.model.ClipType.VIDEO_SAMPLE,
+            mediaUri = "file:///tmp/loop.gif",
+            startTimeMs = 0L,
+            durationMs = 2000L
+        )
+        val shape2dClip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "clip_2d_shape",
+            title = "Circle",
+            type = com.kidgamer0022.supernova.model.ClipType.SHAPE,
+            startTimeMs = 500L,
+            durationMs = 2500L
+        )
+        val text2dClip = com.kidgamer0022.supernova.model.ClipItem(
+            id = "clip_2d_text",
+            title = "Title",
+            type = com.kidgamer0022.supernova.model.ClipType.TEXT,
+            startTimeMs = 0L,
+            durationMs = 3000L
+        )
+        listOf(photoClip, videoClip, gifClip, shape2dClip, text2dClip).forEach { vm.addClip(it) }
+
+        // Swipe right arrow on photo -> extend to 7500ms
+        vm.moveClipTimingFromOptions("clip_photo", 0L, 7500L)
+        assertEquals(7500L, vm.currentProject.value.findClip("clip_photo")!!.durationMs)
+        assertEquals(7500L, vm.currentProject.value.findClip("clip_photo")!!.endTimeMs)
+
+        // Swipe left arrow on video -> shift start from 1000ms to 2000ms, keep end at 5000ms
+        vm.moveClipTimingFromOptions("clip_video", 2000L, 3000L)
+        assertEquals(2000L, vm.currentProject.value.findClip("clip_video")!!.startTimeMs)
+        assertEquals(3000L, vm.currentProject.value.findClip("clip_video")!!.durationMs)
+        assertEquals(5000L, vm.currentProject.value.findClip("clip_video")!!.endTimeMs)
+
+        // Swipe right arrow on GIF -> extend past initial project duration
+        vm.moveClipTimingFromOptions("clip_gif", 0L, 9500L)
+        assertEquals(9500L, vm.currentProject.value.findClip("clip_gif")!!.durationMs)
+        assertTrue(vm.currentProject.value.durationMs >= 9500L)
+
+        // Adjust normal 2D shape and text duration
+        vm.moveClipTimingFromOptions("clip_2d_shape", 1000L, 6000L)
+        assertEquals(1000L, vm.currentProject.value.findClip("clip_2d_shape")!!.startTimeMs)
+        assertEquals(6000L, vm.currentProject.value.findClip("clip_2d_shape")!!.durationMs)
+
+        vm.moveClipTimingFromOptions("clip_2d_text", 0L, 1200L)
+        assertEquals(1200L, vm.currentProject.value.findClip("clip_2d_text")!!.durationMs)
+    }
 }
+

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -287,6 +288,14 @@ internal fun EffectCard(
                     depthRimLight = preset.defaultDepthRimLight,
                     depthShadowStrength = preset.defaultDepthShadowStrength,
                     depthAutoOrbit = preset.defaultDepthAutoOrbit,
+                    copyBgMirrorCount = preset.defaultCopyBgMirrorCount,
+                    copyBgLayoutMode = preset.defaultCopyBgLayoutMode,
+                    copyBgSpread = preset.defaultCopyBgSpread,
+                    copyBgScaleStep = preset.defaultCopyBgScaleStep,
+                    copyBgAngleDeg = preset.defaultCopyBgAngleDeg,
+                    copyBgOpacityDecay = preset.defaultCopyBgOpacityDecay,
+                    copyBgFlipAlternate = preset.defaultCopyBgFlipAlternate,
+                    copyBgTintMix = preset.defaultCopyBgTintMix,
                     motionCurve = "Ease In-Out",
                     playbackMode = "Loop"
                 )
@@ -308,6 +317,14 @@ internal fun EffectCard(
                     depthRimLight = 0.60f,
                     depthShadowStrength = 0.55f,
                     depthAutoOrbit = false,
+                    copyBgMirrorCount = 2,
+                    copyBgLayoutMode = "Flip H",
+                    copyBgSpread = 0.55f,
+                    copyBgScaleStep = 0.90f,
+                    copyBgAngleDeg = 0f,
+                    copyBgOpacityDecay = 0.68f,
+                    copyBgFlipAlternate = true,
+                    copyBgTintMix = 0.24f,
                     motionCurve = "Ease In-Out",
                     playbackMode = "Loop"
                 )
@@ -822,6 +839,216 @@ internal fun EffectCard(
                         }
                     }
                 }
+
+                if (effect.effectiveKernel == EffectKernel.COPY_BACKGROUND) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.darkBg,
+                        border = BorderStroke(1.dp, palette.accentPrimary.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("fx_copy_bg_controls_${effect.id}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Copy Background Mirror Controls",
+                                color = palette.accentPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            val layoutModes = listOf("Flip H", "Flip V", "Quad", "Radial", "Stack", "Tiled")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                layoutModes.forEach { mode ->
+                                    val isSel = effect.copyBgLayoutMode == mode
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isSel) palette.accentPrimary else palette.surfaceVariant,
+                                        border = BorderStroke(1.dp, if (isSel) palette.accentPrimary else palette.border),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { onUpdate(effect.copy(copyBgLayoutMode = mode)) }
+                                            .testTag("fx_copy_bg_mode_${effect.id}_$mode")
+                                    ) {
+                                        Text(
+                                            text = mode,
+                                            color = if (isSel) palette.onAccentPrimary else palette.textPrimary,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.GridView,
+                                        contentDescription = null,
+                                        tint = palette.accentPrimary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Mirrors (${effect.copyBgMirrorCount})",
+                                        color = palette.textSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            val next = (effect.copyBgMirrorCount - 1).coerceAtLeast(1)
+                                            onUpdate(effect.copy(copyBgMirrorCount = next))
+                                        },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("fx_copy_bg_minus_${effect.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Remove,
+                                            contentDescription = "Decrease Mirrors",
+                                            tint = palette.textPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        color = palette.surfaceVariant,
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.padding(horizontal = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "${effect.copyBgMirrorCount}",
+                                            color = palette.textPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            val next = (effect.copyBgMirrorCount + 1).coerceAtMost(12)
+                                            onUpdate(effect.copy(copyBgMirrorCount = next))
+                                        },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("fx_copy_bg_plus_${effect.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Increase Mirrors",
+                                            tint = palette.textPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.Tune,
+                                label = "Spread",
+                                value = effect.copyBgSpread,
+                                range = 0f..1.80f,
+                                accent = palette.accentPrimary,
+                                display = String.format(Locale.US, "%.2f", effect.copyBgSpread),
+                                onValueChange = { onUpdate(effect.copy(copyBgSpread = it)) }
+                            )
+
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.AutoAwesome,
+                                label = "Scale",
+                                value = effect.copyBgScaleStep,
+                                range = 0.25f..1.60f,
+                                accent = palette.accentPrimary,
+                                display = String.format(Locale.US, "%.2fx", effect.copyBgScaleStep),
+                                onValueChange = { onUpdate(effect.copy(copyBgScaleStep = it)) }
+                            )
+
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.Tune,
+                                label = "Angle",
+                                value = effect.copyBgAngleDeg,
+                                range = -180f..180f,
+                                accent = palette.accentPrimary,
+                                display = "${effect.copyBgAngleDeg.roundToInt()}°",
+                                onValueChange = { onUpdate(effect.copy(copyBgAngleDeg = it)) }
+                            )
+
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.Star,
+                                label = "Opacity",
+                                value = effect.copyBgOpacityDecay,
+                                range = 0.10f..1.0f,
+                                accent = palette.accentPrimary,
+                                display = "${(effect.copyBgOpacityDecay * 100f).roundToInt()}%",
+                                onValueChange = { onUpdate(effect.copy(copyBgOpacityDecay = it)) }
+                            )
+
+                            EffectMockupSliderRow(
+                                icon = Icons.Default.Palette,
+                                label = "Backdrop Tint",
+                                value = effect.copyBgTintMix,
+                                range = 0f..1f,
+                                accent = palette.accentPrimary,
+                                display = "${(effect.copyBgTintMix * 100f).roundToInt()}%",
+                                onValueChange = { onUpdate(effect.copy(copyBgTintMix = it)) }
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "Flip Alternate Mirrors",
+                                        color = palette.textPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = if (effect.copyBgFlipAlternate) "Mirrored symmetry" else "Direct copies (clones)",
+                                        color = palette.textMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                Switch(
+                                    checked = effect.copyBgFlipAlternate,
+                                    onCheckedChange = { onUpdate(effect.copy(copyBgFlipAlternate = it)) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = palette.accentPrimary,
+                                        checkedTrackColor = palette.accentPrimary.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("fx_copy_bg_flip_alt_${effect.id}")
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -909,7 +1136,7 @@ internal fun EffectCard(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (onMoveWindow != null) {
                                 val safeClipDur = clipDurationMs.coerceAtLeast(1000L)
-                                val maxStart = (safeClipDur - 300L).coerceAtLeast(300L)
+                                val maxStart = maxOf((safeClipDur - 300L).coerceAtLeast(300L), 120_000L)
                                 val startOffsetSec = (effect.startOffsetMs.coerceIn(0L, maxStart) / 1000f)
 
                                 EffectMockupSliderRow(
@@ -926,12 +1153,12 @@ internal fun EffectCard(
                                 )
 
                                 val customSpanActive = effect.durationMs != null
-                                val spanMax = (safeClipDur - effect.startOffsetMs).coerceAtLeast(400L)
-                                val currentSpan = (effect.durationMs ?: 0L).coerceIn(0L, spanMax)
+                                val currentSpan = effect.durationMs ?: safeClipDur
+                                val spanMax = maxOf(safeClipDur - effect.startOffsetMs, currentSpan + 10_000L, 60_000L).coerceAtLeast(400L)
 
                                 EffectMockupSliderRow(
                                     icon = Icons.Default.Schedule,
-                                    label = "End",
+                                    label = "Length",
                                     value = if (customSpanActive) currentSpan.toFloat().coerceAtLeast(300f) else 0f,
                                     range = 0f..spanMax.toFloat(),
                                     accent = palette.textPrimary,

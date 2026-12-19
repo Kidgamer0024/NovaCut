@@ -1455,11 +1455,19 @@ class EditorViewModel(
         syncCurrentProjectToCloud()
     }
 
-    fun updateClipTransform(clipId: String, panX: Float, panY: Float, zoom: Float, rot: Float) {
+    fun updateClipTransform(
+        clipId: String,
+        panX: Float,
+        panY: Float,
+        zoom: Float,
+        rot: Float,
+        isMultiTouch: Boolean = false
+    ) {
         val curTime = playbackEngine.currentTimeMs.value
-        val lockPosDuringScale = _isScalePositionLocked.value && kotlin.math.abs(zoom - 1f) > 0.002f
-        val lockPosDuringRotate = _isRotatePositionLocked.value && kotlin.math.abs(rot) > 0.05f
-        val lockPosition = lockPosDuringScale || lockPosDuringRotate
+        val lockPosDuringMultiTouch = isMultiTouch && (_isScalePositionLocked.value || _isRotatePositionLocked.value)
+        val lockPosDuringScale = _isScalePositionLocked.value && kotlin.math.abs(zoom - 1f) > 0.0001f
+        val lockPosDuringRotate = _isRotatePositionLocked.value && kotlin.math.abs(rot) > 0.001f
+        val lockPosition = lockPosDuringMultiTouch || lockPosDuringScale || lockPosDuringRotate
         repository.updateClipTransformByDelta(
             clipId = clipId,
             playheadTimeMs = curTime,
@@ -1525,7 +1533,15 @@ class EditorViewModel(
             depthPerspective = preset.defaultDepthPerspective,
             depthShadowStrength = preset.defaultDepthShadowStrength,
             depthRimLight = preset.defaultDepthRimLight,
-            depthAutoOrbit = preset.defaultDepthAutoOrbit
+            depthAutoOrbit = preset.defaultDepthAutoOrbit,
+            copyBgMirrorCount = preset.defaultCopyBgMirrorCount,
+            copyBgLayoutMode = preset.defaultCopyBgLayoutMode,
+            copyBgSpread = preset.defaultCopyBgSpread,
+            copyBgScaleStep = preset.defaultCopyBgScaleStep,
+            copyBgAngleDeg = preset.defaultCopyBgAngleDeg,
+            copyBgOpacityDecay = preset.defaultCopyBgOpacityDecay,
+            copyBgFlipAlternate = preset.defaultCopyBgFlipAlternate,
+            copyBgTintMix = preset.defaultCopyBgTintMix
         )
         val clipId = resolveTargetClipId()
         if (clipId != null) {
@@ -1564,9 +1580,25 @@ class EditorViewModel(
         }
     }
 
-    fun moveEffectWindow(effectId: String, startOffsetMs: Long, durationMs: Long?) {
+    fun moveEffectWindow(
+        effectId: String,
+        startOffsetMs: Long,
+        durationMs: Long?,
+        extendClipToFit: Boolean = true
+    ) {
         val clipId = _selectedClipId.value ?: resolveTargetClipId() ?: return
-        repository.moveEffectWindow(clipId, effectId, startOffsetMs, durationMs)
+        moveEffectWindow(clipId, effectId, startOffsetMs, durationMs, extendClipToFit)
+    }
+
+    fun moveEffectWindow(
+        clipId: String,
+        effectId: String,
+        startOffsetMs: Long,
+        durationMs: Long?,
+        extendClipToFit: Boolean = true
+    ) {
+        repository.moveEffectWindow(clipId, effectId, startOffsetMs, durationMs, extendClipToFit)
+        playbackEngine.setDuration(currentProject.value.durationMs)
         syncCurrentProjectToCloud()
     }
 

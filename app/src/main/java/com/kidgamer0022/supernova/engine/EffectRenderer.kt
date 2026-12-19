@@ -103,7 +103,7 @@ object EffectRenderer {
                 val sweepProgress = ((timePhase * 0.45f) % 1.4f) - 0.2f
                 val sweepX = -canvasW / 2f + sweepProgress * canvasW
                 val barW = canvasW * (0.14f + detail * 0.22f)
-                rotate(degrees = 22f) {
+                rotate(degrees = 22f, pivot = Offset.Zero) {
                     drawRect(
                         brush = Brush.horizontalGradient(
                             colors = listOf(
@@ -338,7 +338,7 @@ object EffectRenderer {
                 val slices = (4 + (detail * 6).toInt()).coerceIn(2, 10)
                 for (i in 0 until slices) {
                     val deg = (180f / slices) * i + timePhase * 15f
-                    rotate(degrees = deg) {
+                    rotate(degrees = deg, pivot = Offset.Zero) {
                         drawLine(
                             color = fxColor.copy(alpha = 0.25f * intensity),
                             start = Offset(-canvasW, 0f),
@@ -1232,7 +1232,7 @@ object EffectRenderer {
                 val rOuter = minOf(canvasW, canvasH) * (0.24f + detail * 0.18f)
                 val rotDeg = if (altMode) timePhase * 28f else 0f
                 val strokeW = (1.5f + softness * 1.8f).dp.toPx()
-                rotate(degrees = rotDeg) {
+                rotate(degrees = rotDeg, pivot = Offset.Zero) {
                     for (q in 0 until 4) {
                         drawArc(
                             color = fxColor.copy(alpha = 0.65f * intensity),
@@ -1368,7 +1368,7 @@ object EffectRenderer {
                     val angle = baseDeg + (i - beamCount / 2f) * (if (altMode) 11f else 5f) + sin(timePhase + i) * 4f
                     val xOff = (i - beamCount / 2f) * beamW * 0.85f
                     val tint = if (i % 2 == 0) fxColor else secondaryFxColor
-                    rotate(degrees = angle) {
+                    rotate(degrees = angle, pivot = Offset.Zero) {
                         drawRect(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
@@ -1388,6 +1388,9 @@ object EffectRenderer {
             }
             EffectKernel.DEPTH_3D_EXTRUDE -> {
                 // Rendered geometrically via multi-slice 3D perspective extrusion in drawModulatedClipLayerContent / VideoExporter
+            }
+            EffectKernel.COPY_BACKGROUND -> {
+                // Rendered directly behind the clip as synchronized mirrored copies in drawModulatedClipLayerContent / VideoExporter
             }
         }
     }

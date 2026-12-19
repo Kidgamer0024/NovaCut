@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,6 +39,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
@@ -79,6 +82,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -158,6 +162,7 @@ fun TimelineView(
     onRenameTrack: (String, String) -> Unit = { _, _ -> },
     onDeleteTrack: (String) -> Unit = {},
     onMoveClipTiming: (String, Long, Long) -> Unit = { _, _, _ -> },
+    onMoveEffectWindow: (String, String, Long, Long?) -> Unit = { _, _, _, _ -> },
     showHeaderPlayButton: Boolean = true,
     showActionHeader: Boolean = true,
     showAssistBar: Boolean = true,
@@ -178,7 +183,8 @@ fun TimelineView(
     }
     var snapGuideTimeMs by remember { mutableStateOf<Long?>(null) }
     val pxPerSecond = 80f * pxPerSecondMultiplier.coerceIn(0.4f, 3.0f)
-    val totalWidthDp = (project.durationMs / 1000f * pxPerSecond).coerceAtLeast(360f).dp
+    val timelineRunwayDurationMs = project.durationMs + 10_000L
+    val totalWidthDp = (timelineRunwayDurationMs / 1000f * pxPerSecond).coerceAtLeast(480f).dp
     val selectedClip = selectedClipId?.let { project.findClip(it) }
     val playheadTimeProvider: () -> Long = remember(currentTimeMsFlow, currentTimeMs) {
         { currentTimeMsFlow?.value ?: currentTimeMs }
@@ -686,7 +692,7 @@ fun TimelineView(
                         val w = size.width
                         val h = size.height
                         val pxSec = pxPerSecond * density
-                        val totalSec = (project.durationMs / 1000).toInt()
+                        val totalSec = (timelineRunwayDurationMs / 1000).toInt()
 
                         drawLine(palette.border, Offset(0f, h), Offset(w, h), strokeWidth = 1f)
 
@@ -746,7 +752,9 @@ fun TimelineView(
                                 onOpenTransitionEditor = onOpenTransitionEditor,
                                 onSelectClip = onSelectClip,
                                 onSeek = onSeek,
-                                onSelectProperty = onSelectProperty
+                                onSelectProperty = onSelectProperty,
+                                onMoveClipTiming = onMoveClipTiming,
+                                onMoveEffectWindow = onMoveEffectWindow
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                         }
@@ -1096,7 +1104,9 @@ private fun TrackRow(
     onOpenTransitionEditor: (String) -> Unit,
     onSelectClip: (String?) -> Unit,
     onSeek: (Long) -> Unit,
-    onSelectProperty: (AnimatableProperty) -> Unit
+    onSelectProperty: (AnimatableProperty) -> Unit,
+    onMoveClipTiming: (String, Long, Long) -> Unit,
+    onMoveEffectWindow: (String, String, Long, Long?) -> Unit
 ) {
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
@@ -1122,13 +1132,39 @@ private fun TrackRow(
         ) {
             val context = LocalContext.current
             track.clips.forEach { clip ->
-                var dragTargetStartMs by remember(clip.id, clip.startTimeMs) {
+                var dragTargetStartMs by remember(clip.id) {
                     mutableLongStateOf(clip.startTimeMs)
                 }
+                var trimStartMs by remember(clip.id) {
+                    mutableLongStateOf(clip.startTimeMs)
+                }
+                var trimDurationMs by remember(clip.id) {
+                    mutableLongStateOf(clip.durationMs)
+                }
                 var isDragging by remember(clip.id) { mutableStateOf(false) }
-                val effectiveStartMs = if (isDragging) dragTargetStartMs else clip.startTimeMs
+                var isTrimmingLeft by remember(clip.id) { mutableStateOf(false) }
+                var isTrimmingRight by remember(clip.id) { mutableStateOf(false) }
+
+                val currentClip by rememberUpdatedState(clip)
+                val currentPxPerSecond by rememberUpdatedState(pxPerSecond)
+                val currentProjectDurationMs by rememberUpdatedState(projectDurationMs)
+                val currentAllClipEdges by rememberUpdatedState(allClipEdges)
+                val currentIsMagneticSnapEnabled by rememberUpdatedState(isMagneticSnapEnabled)
+                val currentPlayheadTimeProvider by rememberUpdatedState(playheadTimeProvider)
+                val currentOnSnapGuideChange by rememberUpdatedState(onSnapGuideChange)
+                val currentOnMoveClip by rememberUpdatedState(onMoveClip)
+                val currentOnMoveClipTiming by rememberUpdatedState(onMoveClipTiming)
+                val currentOnSelectClip by rememberUpdatedState(onSelectClip)
+
+                val isTrimming = isTrimmingLeft || isTrimmingRight
+                val effectiveStartMs = when {
+                    isTrimmingLeft -> trimStartMs
+                    isDragging -> dragTargetStartMs
+                    else -> clip.startTimeMs
+                }
+                val effectiveDurationMs = if (isTrimming) trimDurationMs else clip.durationMs
                 val clipStartXDp = (effectiveStartMs / 1000f * pxPerSecond).dp
-                val clipWidthDp = (clip.durationMs / 1000f * pxPerSecond).coerceAtLeast(44f).dp
+                val clipWidthDp = (effectiveDurationMs / 1000f * pxPerSecond).coerceAtLeast(44f).dp
                 val isSelected = clip.id == selectedClipId
                 val canTransition = track.type != TrackType.AUDIO &&
                     clip.type != ClipType.AUDIO &&
@@ -1150,256 +1186,675 @@ private fun TrackRow(
 
                 val isEffectLayerClip = track.type == TrackType.EFFECTS || clip.type == ClipType.ADJUSTMENT
                 val clipFg = contrastForegroundFor(trackFill)
+                val handleVisualWidthDp = if (isSelected) 18.dp else 12.dp
+                val handleTouchWidthDp = when {
+                    isSelected && clipWidthDp >= 72.dp -> 24.dp
+                    isSelected -> 18.dp
+                    clipWidthDp >= 64.dp -> 16.dp
+                    else -> 12.dp
+                }
+                val contentStartPadDp = if (isSelected) 20.dp else 14.dp
+                val contentEndPadDp = if (isSelected) 20.dp else 14.dp
+                val handleShapeLeft = RoundedCornerShape(
+                    topStart = (uiConfig.cornerRadiusDp * 0.45f).dp,
+                    bottomStart = (uiConfig.cornerRadiusDp * 0.45f).dp
+                )
+                val handleShapeRight = RoundedCornerShape(
+                    topEnd = (uiConfig.cornerRadiusDp * 0.45f).dp,
+                    bottomEnd = (uiConfig.cornerRadiusDp * 0.45f).dp
+                )
 
-                Surface(
+                // Outer clip wrapper so left/right arrow trim handles sit flush at clip edges above body clipping
+                Box(
                     modifier = Modifier
                         .offset(x = clipStartXDp)
                         .width(clipWidthDp)
                         .height(48.dp)
                         .padding(vertical = 2.dp)
-                        .graphicsLayer {
-                            compositingStrategy = CompositingStrategy.Auto
-                        }
-                        .clip(clipShape)
-                        .border(
-                            width = if (isDragging || isSelected) 2.dp else uiConfig.uiStyle.borderWidthDp.dp.coerceAtMost(2.dp),
-                            color = if (isDragging) palette.accentTertiary else if (isSelected) palette.accentPrimary else trackStroke,
-                            shape = clipShape
-                        )
-                        .then(
-                            if (isEffectLayerClip) {
-                                Modifier
-                            } else {
-                                Modifier.pointerInput(clip.id, clip.startTimeMs, isMagneticSnapEnabled, allClipEdges, pxPerSecond) {
-                                    var accumMs = 0f
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            accumMs = 0f
-                                            dragTargetStartMs = clip.startTimeMs
-                                            isDragging = true
-                                            onSelectClip(clip.id)
-                                        },
-                                        onDragEnd = {
-                                            if (isDragging && dragTargetStartMs != clip.startTimeMs) {
-                                                onMoveClip(clip.id, dragTargetStartMs)
-                                            }
-                                            isDragging = false
-                                            onSnapGuideChange(null)
-                                        },
-                                        onDragCancel = {
-                                            isDragging = false
-                                            dragTargetStartMs = clip.startTimeMs
-                                            onSnapGuideChange(null)
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            val pxSec = pxPerSecond * density
-                                            accumMs += (dragAmount.x / pxSec) * 1000f
-                                            val rawStart = (clip.startTimeMs + accumMs.roundToLong()).coerceAtLeast(0L)
-                                            val (snapped, guide) = computeMagneticSnapTime(
-                                                rawStartMs = rawStart,
-                                                clipDurationMs = clip.durationMs,
-                                                clipId = clip.id,
-                                                playheadTimeMs = playheadTimeProvider(),
-                                                projectDurationMs = projectDurationMs,
-                                                allClipEdges = allClipEdges,
-                                                enabled = isMagneticSnapEnabled
-                                            )
-                                            dragTargetStartMs = snapped
-                                            onSnapGuideChange(guide)
-                                        }
-                                    )
-                                }
-                            }
-                        )
-                        .clickable {
-                            onSelectClip(if (isSelected) null else clip.id)
-                        }
-                        .testTag("timeline_clip_${clip.id}"),
-                    color = trackFill.copy(alpha = if (uiConfig.backgroundImageUri != null) 0.86f else 0.92f)
                 ) {
-                    Box(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp)) {
-                        if (microThumb != null) {
-                            Image(
-                                bitmap = microThumb!!,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                alpha = 0.28f,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-
-                        // Incoming Transition Visual Seam Shading
-                        val tr = clip.inTransition
-                        if (tr != null && tr.type != TransitionType.NONE) {
-                            val trWidthDp = ((tr.durationMs.coerceAtMost(clip.durationMs)) / 1000f * pxPerSecond)
-                                .coerceIn(10f, 96f).dp
-                            Box(
-                                modifier = Modifier
-                                    .width(trWidthDp)
-                                    .fillMaxHeight()
-                                    .align(Alignment.CenterStart)
-                                    .background(palette.accentPrimary.copy(alpha = 0.22f))
-                            )
-                        }
-
-                        // Mini Waveform Background for Audio / Voiceover clips
-                        if (clip.waveformSamples.isNotEmpty()) {
-                            Canvas(modifier = Modifier.fillMaxSize().padding(top = 16.dp, bottom = 4.dp)) {
-                                val w = size.width
-                                val h = size.height
-                                val samples = clip.waveformSamples
-                                val step = w / samples.size.toFloat()
-                                for (i in samples.indices) {
-                                    val amp = samples[i].coerceIn(0.1f, 1.0f)
-                                    val barH = amp * h
-                                    val x = i * step + step / 2f
-                                    drawLine(
-                                        color = clipFg.copy(alpha = 0.45f),
-                                        start = Offset(x, h - barH),
-                                        end = Offset(x, h),
-                                        strokeWidth = (step * 0.7f).coerceIn(1.5f, 4f)
-                                    )
-                                }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.Auto
                             }
-                        }
-
-                        // Title + Parent Link / Options-Locked Indicator
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(end = if (canTransition) 34.dp else 0.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (isEffectLayerClip) {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = "Move via Effects Options",
-                                    tint = palette.accentTertiary,
-                                    modifier = Modifier.size(10.dp)
-                                )
-                            }
-                            if (clip.parentClipId != null) {
-                                Icon(
-                                    imageVector = Icons.Default.Link,
-                                    contentDescription = "Linked to Parent",
-                                    tint = palette.accentTertiary,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                            }
-                            Text(
-                                text = clip.title,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = clipFg,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                maxLines = 1
+                            .clip(clipShape)
+                            .border(
+                                width = if (isDragging || isTrimming || isSelected) 2.dp else uiConfig.uiStyle.borderWidthDp.dp.coerceAtMost(2.dp),
+                                color = if (isDragging || isTrimming) palette.accentTertiary else if (isSelected) palette.accentPrimary else trackStroke,
+                                shape = clipShape
                             )
-                        }
-
-                        // Clickable Incoming Transition Badge
-                        if (canTransition) {
-                            val hasTr = tr != null && tr.type != TransitionType.NONE
-                            Surface(
-                                color = if (hasTr) palette.accentPrimary else trackFill.copy(alpha = 0.75f),
-                                shape = uiConfig.chipShape,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (hasTr) palette.onAccentPrimary.copy(alpha = 0.65f) else clipFg.copy(alpha = 0.30f)
-                                ),
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .clickable {
-                                        onSelectClip(clip.id)
-                                        onOpenTransitionEditor(clip.id)
+                            .pointerInput(clip.id) {
+                                var startOriginMs = 0L
+                                var accumMs = 0f
+                                detectDragGestures(
+                                    onDragStart = {
+                                        val c = currentClip
+                                        startOriginMs = c.startTimeMs
+                                        accumMs = 0f
+                                        dragTargetStartMs = startOriginMs
+                                        isDragging = true
+                                        currentOnSelectClip(c.id)
+                                    },
+                                    onDragEnd = {
+                                        val c = currentClip
+                                        if (isDragging && dragTargetStartMs != c.startTimeMs) {
+                                            currentOnMoveClip(c.id, dragTargetStartMs)
+                                        }
+                                        isDragging = false
+                                        currentOnSnapGuideChange(null)
+                                    },
+                                    onDragCancel = {
+                                        isDragging = false
+                                        dragTargetStartMs = currentClip.startTimeMs
+                                        currentOnSnapGuideChange(null)
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val c = currentClip
+                                        val pxSec = currentPxPerSecond * density
+                                        accumMs += (dragAmount.x / pxSec) * 1000f
+                                        val rawStart = (startOriginMs + accumMs.roundToLong()).coerceAtLeast(0L)
+                                        val (snapped, guide) = computeMagneticSnapTime(
+                                            rawStartMs = rawStart,
+                                            clipDurationMs = c.durationMs,
+                                            clipId = c.id,
+                                            playheadTimeMs = currentPlayheadTimeProvider(),
+                                            projectDurationMs = currentProjectDurationMs,
+                                            allClipEdges = currentAllClipEdges,
+                                            enabled = currentIsMagneticSnapEnabled
+                                        )
+                                        dragTargetStartMs = snapped
+                                        currentOnSnapGuideChange(guide)
                                     }
-                                    .testTag("timeline_transition_badge_${clip.id}")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                )
+                            }
+                            .clickable {
+                                onSelectClip(if (isSelected) null else clip.id)
+                            }
+                            .testTag("timeline_clip_${clip.id}"),
+                        color = trackFill.copy(alpha = if (uiConfig.backgroundImageUri != null) 0.86f else 0.92f)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            if (microThumb != null) {
+                                Image(
+                                    bitmap = microThumb!!,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    alpha = 0.28f,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+
+                            // Incoming Transition Visual Seam Shading
+                            val tr = clip.inTransition
+                            if (tr != null && tr.type != TransitionType.NONE) {
+                                val trWidthDp = ((tr.durationMs.coerceAtMost(effectiveDurationMs)) / 1000f * pxPerSecond)
+                                    .coerceIn(10f, 96f).dp
+                                Box(
+                                    modifier = Modifier
+                                        .width(trWidthDp)
+                                        .fillMaxHeight()
+                                        .align(Alignment.CenterStart)
+                                        .background(palette.accentPrimary.copy(alpha = 0.22f))
+                                )
+                            }
+
+                            // Mini Waveform Background for Audio / Voiceover clips
+                            if (clip.waveformSamples.isNotEmpty()) {
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(start = contentStartPadDp, end = contentEndPadDp, top = 16.dp, bottom = 4.dp)
                                 ) {
-                                    if (hasTr) {
-                                        Icon(
-                                            imageVector = Icons.Default.AutoAwesome,
-                                            contentDescription = "Edit Transition",
-                                            tint = palette.onAccentPrimary,
-                                            modifier = Modifier.size(9.dp)
+                                    val w = size.width
+                                    val h = size.height
+                                    val samples = clip.waveformSamples
+                                    val step = w / samples.size.toFloat()
+                                    for (i in samples.indices) {
+                                        val amp = samples[i].coerceIn(0.1f, 1.0f)
+                                        val barH = amp * h
+                                        val x = i * step + step / 2f
+                                        drawLine(
+                                            color = clipFg.copy(alpha = 0.45f),
+                                            start = Offset(x, h - barH),
+                                            end = Offset(x, h),
+                                            strokeWidth = (step * 0.7f).coerceIn(1.5f, 4f)
                                         )
                                     }
+                                }
+                            }
+
+                            // Title + Parent Link / Options-Locked Indicator
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(
+                                        start = contentStartPadDp,
+                                        top = 2.dp,
+                                        end = contentEndPadDp + if (canTransition) 34.dp else 0.dp
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (isEffectLayerClip) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoFixHigh,
+                                        contentDescription = "Effect Layer",
+                                        tint = palette.accentTertiary,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                                if (clip.parentClipId != null) {
+                                    Icon(
+                                        imageVector = Icons.Default.Link,
+                                        contentDescription = "Linked to Parent",
+                                        tint = palette.accentTertiary,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                                Text(
+                                    text = clip.title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = clipFg,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            // Clickable Incoming Transition Badge
+                            if (canTransition) {
+                                val hasTr = tr != null && tr.type != TransitionType.NONE
+                                Surface(
+                                    color = if (hasTr) palette.accentPrimary else trackFill.copy(alpha = 0.75f),
+                                    shape = uiConfig.chipShape,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (hasTr) palette.onAccentPrimary.copy(alpha = 0.65f) else clipFg.copy(alpha = 0.30f)
+                                    ),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 2.dp, end = contentEndPadDp)
+                                        .clickable {
+                                            onSelectClip(clip.id)
+                                            onOpenTransitionEditor(clip.id)
+                                        }
+                                        .testTag("timeline_transition_badge_${clip.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        if (hasTr) {
+                                            Icon(
+                                                imageVector = Icons.Default.AutoAwesome,
+                                                contentDescription = "Edit Transition",
+                                                tint = palette.onAccentPrimary,
+                                                modifier = Modifier.size(9.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = if (hasTr) tr!!.type.label.take(4) else "+Tr",
+                                            color = if (hasTr) palette.onAccentPrimary else clipFg.copy(alpha = 0.85f),
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Duration & speed badge (updates live while swiping left/right arrow handles!)
+                            val speedLabel = buildString {
+                                append(String.format(java.util.Locale.US, "%.1fs", effectiveDurationMs / 1000f))
+                                if (clip.speedRampPoints.size >= 2) {
+                                    append(" • RAMP")
+                                } else if (abs(clip.speed - 1.0f) > 0.02f) {
+                                    append(String.format(java.util.Locale.US, " • %.2gx", clip.speed))
+                                }
+                                if (clip.isReversed) {
+                                    append(" REV")
+                                }
+                            }
+                            Text(
+                                text = speedLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isTrimming || clip.speed != 1.0f || clip.isReversed || clip.speedRampPoints.size >= 2) palette.accentTertiary else clipFg.copy(alpha = 0.72f),
+                                fontSize = 9.sp,
+                                fontWeight = if (isTrimming) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(start = contentStartPadDp, bottom = 2.dp)
+                            )
+
+                            // Live Duration Pill while swiping left/right arrow trim handles
+                            if (isTrimming) {
+                                Surface(
+                                    color = palette.darkBg.copy(alpha = 0.90f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, palette.accentTertiary),
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .testTag("timeline_clip_trim_badge_${clip.id}")
+                                ) {
                                     Text(
-                                        text = if (hasTr) tr!!.type.label.take(4) else "+Tr",
-                                        color = if (hasTr) palette.onAccentPrimary else clipFg.copy(alpha = 0.85f),
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Bold
+                                        text = String.format(java.util.Locale.US, "%.2fs", effectiveDurationMs / 1000f),
+                                        color = palette.accentTertiary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
                             }
-                        }
 
-                        // Duration & speed badge
-                        val speedLabel = buildString {
-                            append(String.format(java.util.Locale.US, "%.1fs", clip.durationMs / 1000f))
-                            if (clip.speedRampPoints.size >= 2) {
-                                append(" • RAMP")
-                            } else if (abs(clip.speed - 1.0f) > 0.02f) {
-                                append(String.format(java.util.Locale.US, " • %.2gx", clip.speed))
+                            // Consolidated single-Canvas Keyframe Diamonds & Beat Marker Flags (zero TrackRow recomposition)
+                            val keyframeMarkers = remember(clip.keyframeTracks) {
+                                clip.keyframeTracks.entries.flatMap { (prop, kTrack) ->
+                                    kTrack.keyframes.map { kf -> prop to kf.timeMs }
+                                }
                             }
-                            if (clip.isReversed) {
-                                append(" REV")
+                            val beatMarkers = clip.beatMarkersMs
+                            if (keyframeMarkers.isNotEmpty() || beatMarkers.isNotEmpty()) {
+                                TrackClipKeyframeOverlay(
+                                    clipId = clip.id,
+                                    clipStartTimeMs = effectiveStartMs,
+                                    isSelected = isSelected,
+                                    activeProperty = activeProperty,
+                                    pxPerSecond = pxPerSecond,
+                                    keyframeMarkers = keyframeMarkers,
+                                    beatMarkers = beatMarkers,
+                                    currentTimeMsFlow = currentTimeMsFlow,
+                                    fallbackTimeMs = fallbackTimeMs,
+                                    accentTertiary = palette.accentTertiary,
+                                    accentSecondary = palette.accentSecondary,
+                                    onSelectClip = onSelectClip,
+                                    onSelectProperty = onSelectProperty,
+                                    onSeek = onSeek
+                                )
                             }
-                        }
-                        Text(
-                            text = speedLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (clip.speed != 1.0f || clip.isReversed || clip.speedRampPoints.size >= 2) palette.accentTertiary else clipFg.copy(alpha = 0.72f),
-                            fontSize = 9.sp,
-                            modifier = Modifier.align(Alignment.BottomStart)
-                        )
 
-                        // Consolidated single-Canvas Keyframe Diamonds & Beat Marker Flags (zero TrackRow recomposition)
-                        val keyframeMarkers = remember(clip.keyframeTracks) {
-                            clip.keyframeTracks.entries.flatMap { (prop, kTrack) ->
-                                kTrack.keyframes.map { kf -> prop to kf.timeMs }
+                            // Interactive Effects Strip in Timeline: allows moving effect & adjusting duration via left/right arrows
+                            if (clip.effects.isNotEmpty()) {
+                                val activeEffects = clip.effects.filter { it.isEnabled }
+                                val displayEffects = (if (activeEffects.isNotEmpty()) activeEffects else clip.effects).take(2)
+                                val stripHeightDp = if (displayEffects.size > 1) 12.dp else 16.dp
+                                val currentOnMoveEffectWindow by rememberUpdatedState(onMoveEffectWindow)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(if (displayEffects.size > 1) 25.dp else 17.dp)
+                                        .align(Alignment.BottomStart)
+                                        .padding(start = contentStartPadDp, end = contentEndPadDp, bottom = 1.dp)
+                                ) {
+                                    displayEffects.forEachIndexed { fxIdx, fx ->
+                                        val fxBaseDur = fx.durationMs ?: (clip.durationMs - fx.startOffsetMs).coerceAtLeast(300L)
+                                        var fxDragStartMs by remember(fx.id) {
+                                            mutableLongStateOf(fx.startOffsetMs)
+                                        }
+                                        var fxDragDurMs by remember(fx.id) {
+                                            mutableLongStateOf(fxBaseDur)
+                                        }
+                                        var isDraggingFx by remember(fx.id) { mutableStateOf(false) }
+                                        var isResizingFx by remember(fx.id) { mutableStateOf(false) }
+
+                                        val currentFx by rememberUpdatedState(fx)
+                                        val currentFxBaseDur by rememberUpdatedState(fxBaseDur)
+
+                                        val effFxStart = if (isDraggingFx || isResizingFx) fxDragStartMs else fx.startOffsetMs
+                                        val effFxDur = if (isResizingFx) fxDragDurMs else fxBaseDur
+                                        val fxStartXDp = (effFxStart / 1000f * pxPerSecond).dp
+                                        val fxWidthDp = (effFxDur / 1000f * pxPerSecond).coerceAtLeast(42f).dp
+                                        val fxTopOffsetDp = if (displayEffects.size > 1) (fxIdx * 13).dp else 0.dp
+
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = Color(fx.colorHex).copy(alpha = 0.92f),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.80f)),
+                                            modifier = Modifier
+                                                .offset(x = fxStartXDp, y = fxTopOffsetDp)
+                                                .width(fxWidthDp)
+                                                .height(stripHeightDp)
+                                                .testTag("timeline_effect_strip_${fx.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxSize(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                // Left trim handle with sideways left arrow
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(14.dp)
+                                                        .fillMaxHeight()
+                                                        .background(Color.Black.copy(alpha = 0.28f))
+                                                        .pointerInput(clip.id, fx.id) {
+                                                            var originStart = 0L
+                                                            var originDur = 0L
+                                                            var accumLeft = 0f
+                                                            detectHorizontalDragGestures(
+                                                                onDragStart = {
+                                                                    originStart = currentFx.startOffsetMs
+                                                                    originDur = currentFxBaseDur
+                                                                    accumLeft = 0f
+                                                                    fxDragStartMs = originStart
+                                                                    fxDragDurMs = originDur
+                                                                    isResizingFx = true
+                                                                    currentOnSelectClip(currentClip.id)
+                                                                },
+                                                                onDragEnd = {
+                                                                    if (isResizingFx) {
+                                                                        currentOnMoveEffectWindow(currentClip.id, currentFx.id, fxDragStartMs, fxDragDurMs)
+                                                                    }
+                                                                    isResizingFx = false
+                                                                },
+                                                                onDragCancel = {
+                                                                    isResizingFx = false
+                                                                    fxDragStartMs = currentFx.startOffsetMs
+                                                                    fxDragDurMs = currentFxBaseDur
+                                                                },
+                                                                onHorizontalDrag = { change, dragAmount ->
+                                                                    change.consume()
+                                                                    val pxSec = currentPxPerSecond * density
+                                                                    accumLeft += (dragAmount / pxSec) * 1000f
+                                                                    val endMs = originStart + originDur
+                                                                    val newStart = (originStart + accumLeft.roundToLong()).coerceIn(0L, (endMs - 300L).coerceAtLeast(0L))
+                                                                    val newDur = (endMs - newStart).coerceAtLeast(300L)
+                                                                    fxDragStartMs = newStart
+                                                                    fxDragDurMs = newDur
+                                                                }
+                                                            )
+                                                        }
+                                                        .testTag("timeline_effect_left_handle_${fx.id}"),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                        contentDescription = "Trim Effect Start",
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(10.dp)
+                                                    )
+                                                }
+
+                                                // Body: dragging moves the effect across the timeline
+                                                Row(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .fillMaxHeight()
+                                                        .pointerInput(clip.id, fx.id) {
+                                                            var originStart = 0L
+                                                            var accumMove = 0f
+                                                            detectHorizontalDragGestures(
+                                                                onDragStart = {
+                                                                    originStart = currentFx.startOffsetMs
+                                                                    accumMove = 0f
+                                                                    fxDragStartMs = originStart
+                                                                    isDraggingFx = true
+                                                                    currentOnSelectClip(currentClip.id)
+                                                                },
+                                                                onDragEnd = {
+                                                                    if (isDraggingFx && fxDragStartMs != currentFx.startOffsetMs) {
+                                                                        currentOnMoveEffectWindow(currentClip.id, currentFx.id, fxDragStartMs, currentFx.durationMs)
+                                                                    }
+                                                                    isDraggingFx = false
+                                                                },
+                                                                onDragCancel = {
+                                                                    isDraggingFx = false
+                                                                    fxDragStartMs = currentFx.startOffsetMs
+                                                                },
+                                                                onHorizontalDrag = { change, dragAmount ->
+                                                                    change.consume()
+                                                                    val pxSec = currentPxPerSecond * density
+                                                                    accumMove += (dragAmount / pxSec) * 1000f
+                                                                    val newStart = (originStart + accumMove.roundToLong()).coerceIn(0L, 600_000L)
+                                                                    fxDragStartMs = newStart
+                                                                }
+                                                            )
+                                                        }
+                                                        .clickable { onSelectClip(clip.id) }
+                                                        .padding(horizontal = 2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.AutoFixHigh,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(8.dp)
+                                                    )
+                                                    Text(
+                                                        text = fx.customName?.takeIf { it.isNotBlank() } ?: fx.effectiveName,
+                                                        color = Color.White,
+                                                        fontSize = 7.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    Text(
+                                                        text = String.format(java.util.Locale.US, "%.1fs", effFxDur / 1000f),
+                                                        color = Color.White.copy(alpha = 0.90f),
+                                                        fontSize = 7.sp,
+                                                        maxLines = 1
+                                                    )
+                                                }
+
+                                                // Right trim handle with sideways right arrow
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(14.dp)
+                                                        .fillMaxHeight()
+                                                        .background(Color.Black.copy(alpha = 0.28f))
+                                                        .pointerInput(clip.id, fx.id) {
+                                                            var originStart = 0L
+                                                            var originDur = 0L
+                                                            var accumRight = 0f
+                                                            detectHorizontalDragGestures(
+                                                                onDragStart = {
+                                                                    originStart = currentFx.startOffsetMs
+                                                                    originDur = currentFxBaseDur
+                                                                    accumRight = 0f
+                                                                    fxDragStartMs = originStart
+                                                                    fxDragDurMs = originDur
+                                                                    isResizingFx = true
+                                                                    currentOnSelectClip(currentClip.id)
+                                                                },
+                                                                onDragEnd = {
+                                                                    if (isResizingFx) {
+                                                                        currentOnMoveEffectWindow(currentClip.id, currentFx.id, originStart, fxDragDurMs)
+                                                                    }
+                                                                    isResizingFx = false
+                                                                },
+                                                                onDragCancel = {
+                                                                    isResizingFx = false
+                                                                    fxDragDurMs = currentFxBaseDur
+                                                                },
+                                                                onHorizontalDrag = { change, dragAmount ->
+                                                                    change.consume()
+                                                                    val pxSec = currentPxPerSecond * density
+                                                                    accumRight += (dragAmount / pxSec) * 1000f
+                                                                    val newDur = (originDur + accumRight.roundToLong()).coerceAtLeast(300L)
+                                                                    fxDragDurMs = newDur
+                                                                }
+                                                            )
+                                                        }
+                                                        .testTag("timeline_effect_right_handle_${fx.id}"),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                        contentDescription = "Trim Effect Duration",
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(10.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
-                        val beatMarkers = clip.beatMarkersMs
-                        if (keyframeMarkers.isNotEmpty() || beatMarkers.isNotEmpty()) {
-                            TrackClipKeyframeOverlay(
-                                clipId = clip.id,
-                                clipStartTimeMs = clip.startTimeMs,
-                                isSelected = isSelected,
-                                activeProperty = activeProperty,
-                                pxPerSecond = pxPerSecond,
-                                keyframeMarkers = keyframeMarkers,
-                                beatMarkers = beatMarkers,
-                                currentTimeMsFlow = currentTimeMsFlow,
-                                fallbackTimeMs = fallbackTimeMs,
-                                accentTertiary = palette.accentTertiary,
-                                accentSecondary = palette.accentSecondary,
-                                onSelectClip = onSelectClip,
-                                onSelectProperty = onSelectProperty,
-                                onSeek = onSeek
+                    }
+
+                    // ALWAYS-AVAILABLE LEFT SIDEWAYS ARROW TRIM HANDLE (Photos, Videos, GIFs, 2D Shapes, Text, Stickers, Audio, Effects, 3D)
+                    Box(
+                        modifier = Modifier
+                            .width(handleTouchWidthDp)
+                            .fillMaxHeight()
+                            .align(Alignment.CenterStart)
+                            .pointerInput(clip.id) {
+                                var originStart = 0L
+                                var originDur = 0L
+                                var originEnd = 0L
+                                var accumLeft = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = {
+                                        val c = currentClip
+                                        originStart = c.startTimeMs
+                                        originDur = c.durationMs
+                                        originEnd = originStart + originDur
+                                        accumLeft = 0f
+                                        trimStartMs = originStart
+                                        trimDurationMs = originDur
+                                        isTrimmingLeft = true
+                                        currentOnSelectClip(c.id)
+                                    },
+                                    onDragEnd = {
+                                        val c = currentClip
+                                        if (isTrimmingLeft && (trimStartMs != c.startTimeMs || trimDurationMs != c.durationMs)) {
+                                            currentOnMoveClipTiming(c.id, trimStartMs, trimDurationMs)
+                                        }
+                                        isTrimmingLeft = false
+                                        currentOnSnapGuideChange(null)
+                                    },
+                                    onDragCancel = {
+                                        isTrimmingLeft = false
+                                        trimStartMs = currentClip.startTimeMs
+                                        trimDurationMs = currentClip.durationMs
+                                        currentOnSnapGuideChange(null)
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val c = currentClip
+                                        val pxSec = currentPxPerSecond * density
+                                        accumLeft += (dragAmount / pxSec) * 1000f
+                                        val rawStart = (originStart + accumLeft.roundToLong()).coerceIn(0L, (originEnd - 300L).coerceAtLeast(0L))
+                                        val (snappedStart, guide) = computeMagneticSnapTime(
+                                            rawStartMs = rawStart,
+                                            clipDurationMs = 0L,
+                                            clipId = c.id,
+                                            playheadTimeMs = currentPlayheadTimeProvider(),
+                                            projectDurationMs = currentProjectDurationMs,
+                                            allClipEdges = currentAllClipEdges,
+                                            enabled = currentIsMagneticSnapEnabled
+                                        )
+                                        val clampedStart = snappedStart.coerceIn(0L, (originEnd - 300L).coerceAtLeast(0L))
+                                        trimStartMs = clampedStart
+                                        trimDurationMs = (originEnd - clampedStart).coerceAtLeast(300L)
+                                        currentOnSnapGuideChange(guide)
+                                    }
+                                )
+                            }
+                            .testTag("timeline_clip_left_trim_${clip.id}"),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(handleVisualWidthDp)
+                                .fillMaxHeight()
+                                .clip(handleShapeLeft)
+                                .background(
+                                    if (isTrimmingLeft) palette.accentTertiary
+                                    else if (isSelected) palette.accentPrimary
+                                    else palette.darkBg.copy(alpha = 0.55f)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "Swipe Left Handle to Adjust Start",
+                                tint = if (isSelected || isTrimmingLeft) palette.onAccentPrimary else Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.size(if (isSelected) 16.dp else 12.dp)
                             )
                         }
+                    }
 
-                        // Trim handles if selected
-                        if (isSelected) {
-                            Box(
-                                modifier = Modifier
-                                    .width(4.dp)
-                                    .fillMaxHeight()
-                                    .background(palette.accentPrimary)
-                                    .align(Alignment.CenterStart)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(4.dp)
-                                    .fillMaxHeight()
-                                    .background(palette.accentPrimary)
-                                    .align(Alignment.CenterEnd)
+                    // ALWAYS-AVAILABLE RIGHT SIDEWAYS ARROW TRIM HANDLE (Photos, Videos, GIFs, 2D Shapes, Text, Stickers, Audio, Effects, 3D)
+                    Box(
+                        modifier = Modifier
+                            .width(handleTouchWidthDp)
+                            .fillMaxHeight()
+                            .align(Alignment.CenterEnd)
+                            .pointerInput(clip.id) {
+                                var originStart = 0L
+                                var originDur = 0L
+                                var accumRight = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = {
+                                        val c = currentClip
+                                        originStart = c.startTimeMs
+                                        originDur = c.durationMs
+                                        accumRight = 0f
+                                        trimStartMs = originStart
+                                        trimDurationMs = originDur
+                                        isTrimmingRight = true
+                                        currentOnSelectClip(c.id)
+                                    },
+                                    onDragEnd = {
+                                        val c = currentClip
+                                        if (isTrimmingRight && trimDurationMs != c.durationMs) {
+                                            currentOnMoveClipTiming(c.id, originStart, trimDurationMs)
+                                        }
+                                        isTrimmingRight = false
+                                        currentOnSnapGuideChange(null)
+                                    },
+                                    onDragCancel = {
+                                        isTrimmingRight = false
+                                        trimStartMs = currentClip.startTimeMs
+                                        trimDurationMs = currentClip.durationMs
+                                        currentOnSnapGuideChange(null)
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val c = currentClip
+                                        val pxSec = currentPxPerSecond * density
+                                        accumRight += (dragAmount / pxSec) * 1000f
+                                        val rawEnd = (originStart + originDur + accumRight.roundToLong()).coerceAtLeast(originStart + 300L)
+                                        val (snappedEnd, guide) = computeMagneticSnapTime(
+                                            rawStartMs = rawEnd,
+                                            clipDurationMs = 0L,
+                                            clipId = c.id,
+                                            playheadTimeMs = currentPlayheadTimeProvider(),
+                                            projectDurationMs = currentProjectDurationMs,
+                                            allClipEdges = currentAllClipEdges,
+                                            enabled = currentIsMagneticSnapEnabled
+                                        )
+                                        val newDur = (snappedEnd - originStart).coerceIn(300L, 600_000L)
+                                        trimDurationMs = newDur
+                                        currentOnSnapGuideChange(guide)
+                                    }
+                                )
+                            }
+                            .testTag("timeline_clip_right_trim_${clip.id}"),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(handleVisualWidthDp)
+                                .fillMaxHeight()
+                                .clip(handleShapeRight)
+                                .background(
+                                    if (isTrimmingRight) palette.accentTertiary
+                                    else if (isSelected) palette.accentPrimary
+                                    else palette.darkBg.copy(alpha = 0.55f)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Swipe Right Handle to Adjust Duration",
+                                tint = if (isSelected || isTrimmingRight) palette.onAccentPrimary else Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.size(if (isSelected) 16.dp else 12.dp)
                             )
                         }
                     }

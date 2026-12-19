@@ -74,7 +74,8 @@ enum class EffectKernel {
     VORTEX_SWIRL,
     COMIC_INK_DOTS,
     PRISM_BEAM,
-    DEPTH_3D_EXTRUDE;
+    DEPTH_3D_EXTRUDE,
+    COPY_BACKGROUND;
 
     fun toLegacyEffectType(): EffectType = when (this) {
         CHROMATIC_ABERRATION, PRISM_SHIFT, GLITCH_BLOCK, VHS_TRACKING, SOLARIZE_INVERT, VHS_CHROMA_SHIFT -> EffectType.CHROMATIC_ABERRATION
@@ -84,7 +85,7 @@ enum class EffectKernel {
         FILM_BURN, ORTON_DIFFUSION, PRISM_BEAM -> EffectType.GLOW
         MOTION_BLUR, GAUSSIAN_BLUR, RADIAL_BLUR, TILT_SHIFT, FROSTED_GLASS, FOG_MIST, EDGE_FEATHER -> EffectType.MOTION_BLUR
         WAVE_WARP, KALEIDOSCOPE, MIRROR_SPLIT, SPEED_LINES, ZOOM_PULSE,
-        TUNNEL_RINGS, LIQUID_MESH, WATER_RIPPLE, VORTEX_SWIRL, DEPTH_3D_EXTRUDE -> EffectType.WAVE_WARP
+        TUNNEL_RINGS, LIQUID_MESH, WATER_RIPPLE, VORTEX_SWIRL, DEPTH_3D_EXTRUDE, COPY_BACKGROUND -> EffectType.WAVE_WARP
         FILM_GRAIN, VIGNETTE, COLOR_PULSE, DUOTONE_GRADE, SHARPEN_CLARITY,
         THERMAL_HEAT, NIGHT_VISION, OLD_FILM_SCRATCH, SHADOW_DROP, RAINDROPS -> EffectType.FILM_GRAIN
         SCANLINES, PIXELATE, HALFTONE, NEON_EDGES, GRID_MATRIX,
@@ -144,7 +145,15 @@ data class EffectPreset(
     val defaultDepthPerspective: Float = 0.55f,
     val defaultDepthShadowStrength: Float = 0.60f,
     val defaultDepthRimLight: Float = 0.65f,
-    val defaultDepthAutoOrbit: Boolean = false
+    val defaultDepthAutoOrbit: Boolean = false,
+    val defaultCopyBgMirrorCount: Int = 2,
+    val defaultCopyBgLayoutMode: String = "Flip H",
+    val defaultCopyBgSpread: Float = 0.55f,
+    val defaultCopyBgScaleStep: Float = 0.90f,
+    val defaultCopyBgAngleDeg: Float = 0f,
+    val defaultCopyBgOpacityDecay: Float = 0.68f,
+    val defaultCopyBgFlipAlternate: Boolean = true,
+    val defaultCopyBgTintMix: Float = 0.24f
 )
 
 data class VideoEffect(
@@ -179,7 +188,15 @@ data class VideoEffect(
     val depthPerspective: Float = 0.55f,
     val depthShadowStrength: Float = 0.60f,
     val depthRimLight: Float = 0.65f,
-    val depthAutoOrbit: Boolean = false
+    val depthAutoOrbit: Boolean = false,
+    val copyBgMirrorCount: Int = 2,
+    val copyBgLayoutMode: String = "Flip H",
+    val copyBgSpread: Float = 0.55f,
+    val copyBgScaleStep: Float = 0.90f,
+    val copyBgAngleDeg: Float = 0f,
+    val copyBgOpacityDecay: Float = 0.68f,
+    val copyBgFlipAlternate: Boolean = true,
+    val copyBgTintMix: Float = 0.24f
 ) {
     val effectiveName: String
         get() = customName ?: type.displayName

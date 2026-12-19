@@ -5,7 +5,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -65,6 +70,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
@@ -144,6 +150,8 @@ fun VideoMonitorCanvas(
     onCyclePreviewScale: () -> Unit = {},
     showOverlayHud: Boolean = true,
     showSafeGrid: Boolean = false,
+    isScalePositionLocked: Boolean = false,
+    isRotatePositionLocked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
@@ -178,6 +186,8 @@ fun VideoMonitorCanvas(
     val latestPlaybackSpeed by rememberUpdatedState(playbackSpeed)
     val latestLookupTransform by rememberUpdatedState(lookupTransform)
     val latestOnUpdateClipTransform by rememberUpdatedState(onUpdateClipTransform)
+    val latestIsScalePositionLocked by rememberUpdatedState(isScalePositionLocked)
+    val latestIsRotatePositionLocked by rememberUpdatedState(isRotatePositionLocked)
 
     // Bounded TextLayoutResult cache to avoid redundant text measurement at 60fps
     val textLayoutCache = remember { mutableMapOf<String, TextLayoutResult>() }
@@ -474,31 +484,86 @@ fun VideoMonitorCanvas(
                 .clip(RoundedCornerShape(4.dp))
                 .background(Color.Black)
                 .pointerInput(selectedClipId, isInspectZoomMode) {
-                    detectTransformGestures { _, pan, zoom, rotation ->
-                        if (isInspectZoomMode || selectedClipId == null) {
-                            val nextZoom = (viewportZoom * zoom).coerceIn(1f, 5f)
-                            viewportZoom = nextZoom
-                            viewportPan = if (nextZoom > 1.02f) {
-                                viewportPan + pan
-                            } else {
-                                Offset.Zero
+                    awaitEachGesture {
+                        var rotationAcc = 0f
+                        var zoomAcc = 1f
+                        var panAcc = Offset.Zero
+                        var pastTouchSlop = false
+                        var usedMultiTouch = false
+                        val touchSlop = viewConfiguration.touchSlop
+
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val event = awaitPointerEvent()
+                            val canceled = event.changes.any { it.isConsumed }
+                            if (!canceled) {
+                                if (event.changes.count { it.pressed } >= 2) {
+                                    usedMultiTouch = true
+                                }
+                                val zoomChange = event.calculateZoom()
+                                val rotationChange = event.calculateRotation()
+                                val panChange = event.calculatePan()
+
+                                if (!pastTouchSlop) {
+                                    zoomAcc *= zoomChange
+                                    rotationAcc += rotationChange
+                                    panAcc += panChange
+
+                                    val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                                    val zoomMotion = abs(1 - zoomAcc) * centroidSize
+                                    val rotationMotion = abs(rotationAcc * PI.toFloat() * centroidSize / 180f)
+                                    val panMotion = panAcc.getDistance()
+
+                                    if (zoomMotion > touchSlop ||
+                                        rotationMotion > touchSlop ||
+                                        panMotion > touchSlop
+                                    ) {
+                                        pastTouchSlop = true
+                                    }
+                                }
+
+                                if (pastTouchSlop) {
+                                    if (rotationChange != 0f || zoomChange != 1f || panChange != Offset.Zero) {
+                                        if (isInspectZoomMode || selectedClipId == null) {
+                                            val nextZoom = (viewportZoom * zoomChange).coerceIn(1f, 5f)
+                                            viewportZoom = nextZoom
+                                            viewportPan = if (nextZoom > 1.02f) {
+                                                viewportPan + panChange
+                                            } else {
+                                                Offset.Zero
+                                            }
+                                        } else {
+                                            val suppressPan =
+                                                (latestIsScalePositionLocked && (usedMultiTouch || abs(zoomChange - 1f) > 0.0001f)) ||
+                                                    (latestIsRotatePositionLocked && (usedMultiTouch || abs(rotationChange) > 0.001f))
+                                            val (localDx, localDy) = if (suppressPan) {
+                                                0f to 0f
+                                            } else {
+                                                mapViewportPanToClipLocalDelta(
+                                                    project = latestProject,
+                                                    clipId = selectedClipId,
+                                                    currentTimeMs = currentTimeMsProvider(),
+                                                    panX = panChange.x,
+                                                    panY = panChange.y
+                                                )
+                                            }
+                                            latestOnUpdateClipTransform(
+                                                selectedClipId,
+                                                localDx,
+                                                localDy,
+                                                zoomChange,
+                                                rotationChange
+                                            )
+                                        }
+                                    }
+                                    event.changes.forEach {
+                                        if (it.positionChanged()) {
+                                            it.consume()
+                                        }
+                                    }
+                                }
                             }
-                        } else {
-                            val (localDx, localDy) = mapViewportPanToClipLocalDelta(
-                                project = latestProject,
-                                clipId = selectedClipId,
-                                currentTimeMs = currentTimeMsProvider(),
-                                panX = pan.x,
-                                panY = pan.y
-                            )
-                            latestOnUpdateClipTransform(
-                                selectedClipId,
-                                localDx,
-                                localDy,
-                                zoom,
-                                rotation
-                            )
-                        }
+                        } while (!canceled && event.changes.any { it.pressed })
                     }
                 }
                 .testTag("video_monitor_viewport")
@@ -811,7 +876,7 @@ fun VideoMonitorCanvas(
                                         left = modCenterX - layer.motionBlurVelDx * frac * clip.motionBlur.intensity + transform.pivotX,
                                         top = modCenterY - layer.motionBlurVelDy * frac * clip.motionBlur.intensity + transform.pivotY
                                     ) {
-                                        rotate(degrees = modRotation) {
+                                        rotate(degrees = modRotation, pivot = Offset.Zero) {
                                             val hasSkew = abs(modSkewX) > 0.01f || abs(transform.skewY) > 0.01f
                                             if (hasSkew) {
                                                 drawContext.canvas.nativeCanvas.save()
@@ -821,7 +886,7 @@ fun VideoMonitorCanvas(
                                                 )
                                             }
                                             try {
-                                                scale(scaleX = modScaleX, scaleY = modScaleY) {
+                                                scale(scaleX = modScaleX, scaleY = modScaleY, pivot = Offset.Zero) {
                                                     translate(left = -transform.pivotX, top = -transform.pivotY) {
                                                         clipRect(-bw / 2f, -bh / 2f, -bw / 2f + bw * wipeFraction, bh / 2f) {
                                                             drawClipLayerContent(
@@ -858,7 +923,7 @@ fun VideoMonitorCanvas(
                                 left = modCenterX + transform.pivotX,
                                 top = modCenterY + transform.pivotY
                             ) {
-                                rotate(degrees = modRotation) {
+                                rotate(degrees = modRotation, pivot = Offset.Zero) {
                                     val hasSkew = abs(modSkewX) > 0.01f || abs(transform.skewY) > 0.01f
                                     if (hasSkew) {
                                         drawContext.canvas.nativeCanvas.save()
@@ -868,19 +933,22 @@ fun VideoMonitorCanvas(
                                         )
                                     }
                                     try {
-                                    scale(scaleX = modScaleX, scaleY = modScaleY) {
+                                    scale(scaleX = modScaleX, scaleY = modScaleY, pivot = Offset.Zero) {
                                         translate(left = -transform.pivotX, top = -transform.pivotY) {
                                             if (!skipDrawBecauseGlRendered) {
                                                 val layerPaint = if (resolvedBlend != BlendMode.SrcOver) {
                                                     Paint().apply { blendMode = resolvedBlend }
                                                 } else null
+                                                val layerBoundMult = if (fxMod.copyBackground != null) 3.5f else 1f
                                                 if (layerPaint != null) {
                                                     drawContext.canvas.saveLayer(
-                                                        Rect(-bw, -bh, bw, bh),
+                                                        Rect(-bw * layerBoundMult, -bh * layerBoundMult, bw * layerBoundMult, bh * layerBoundMult),
                                                         layerPaint
                                                     )
                                                 }
                                                 try {
+                                                    val allowExpandOutsideClip = wipeFraction >= 0.999f &&
+                                                        (fxMod.copyBackground != null || fxMod.depth3d != null)
                                                     val enabledMask = clip.masks.firstOrNull { it.isEnabled }
                                                     if (enabledMask != null) {
                                                         val evaluatedMask = MaskCompositor.evaluateMask(
@@ -902,7 +970,7 @@ fun VideoMonitorCanvas(
                                                         )
 
                                                         clipPath(transformedMaskPath) {
-                                                            clipRect(-bw / 2f, -bh / 2f, -bw / 2f + bw * wipeFraction, bh / 2f) {
+                                                            if (allowExpandOutsideClip) {
                                                                 drawModulatedClipLayerContent(
                                                                     context = context,
                                                                     clip = clip,
@@ -922,14 +990,48 @@ fun VideoMonitorCanvas(
                                                                     textLayoutCache = textLayoutCache,
                                                                     useProxies = useProxies
                                                                 )
-                                                                clip.effects.filter { it.isActiveAt(clipLocalMs) }.forEach { fx ->
-                                                                    EffectRenderer.run {
-                                                                        drawEffectOverlay(
-                                                                            effect = fx,
-                                                                            canvasW = bw,
-                                                                            canvasH = bh,
-                                                                            currentTimeMs = drawTimeMs
-                                                                        )
+                                                                clipRect(-bw / 2f, -bh / 2f, -bw / 2f + bw * wipeFraction, bh / 2f) {
+                                                                    clip.effects.filter { it.isActiveAt(clipLocalMs) }.forEach { fx ->
+                                                                        EffectRenderer.run {
+                                                                            drawEffectOverlay(
+                                                                                effect = fx,
+                                                                                canvasW = bw,
+                                                                                canvasH = bh,
+                                                                                currentTimeMs = drawTimeMs
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                clipRect(-bw / 2f, -bh / 2f, -bw / 2f + bw * wipeFraction, bh / 2f) {
+                                                                    drawModulatedClipLayerContent(
+                                                                        context = context,
+                                                                        clip = clip,
+                                                                        currentTimeMs = drawTimeMs,
+                                                                        sourceTimeMs = layer.sourceTimeMs,
+                                                                        canvasW = canvasW,
+                                                                        canvasH = canvasH,
+                                                                        clipBoundW = bw,
+                                                                        clipBoundH = bh,
+                                                                        clipBitmaps = clipBitmaps,
+                                                                        activePipeline = activePipeline,
+                                                                        previewScale = previewRenderScale,
+                                                                        clipColorFilter = finalClipColorFilter,
+                                                                        modulation = fxMod,
+                                                                        transform = maskedTransform,
+                                                                        textMeasurer = textMeasurer,
+                                                                        textLayoutCache = textLayoutCache,
+                                                                        useProxies = useProxies
+                                                                    )
+                                                                    clip.effects.filter { it.isActiveAt(clipLocalMs) }.forEach { fx ->
+                                                                        EffectRenderer.run {
+                                                                            drawEffectOverlay(
+                                                                                effect = fx,
+                                                                                canvasW = bw,
+                                                                                canvasH = bh,
+                                                                                currentTimeMs = drawTimeMs
+                                                                            )
+                                                                        }
                                                                     }
                                                                 }
                                                             }
@@ -960,6 +1062,38 @@ fun VideoMonitorCanvas(
                                                                     )
                                                                     drawCircle(Color.White, 5.dp.toPx(), pt)
                                                                     drawCircle(palette.accentSecondary, 5.dp.toPx(), pt, style = Stroke(2.dp.toPx()))
+                                                                }
+                                                            }
+                                                        }
+                                                    } else if (allowExpandOutsideClip) {
+                                                        drawModulatedClipLayerContent(
+                                                            context = context,
+                                                            clip = clip,
+                                                            currentTimeMs = drawTimeMs,
+                                                            sourceTimeMs = layer.sourceTimeMs,
+                                                            canvasW = canvasW,
+                                                            canvasH = canvasH,
+                                                            clipBoundW = bw,
+                                                            clipBoundH = bh,
+                                                            clipBitmaps = clipBitmaps,
+                                                            activePipeline = activePipeline,
+                                                            previewScale = previewRenderScale,
+                                                            clipColorFilter = finalClipColorFilter,
+                                                            modulation = fxMod,
+                                                            transform = effectiveTransform,
+                                                            textMeasurer = textMeasurer,
+                                                            textLayoutCache = textLayoutCache,
+                                                            useProxies = useProxies
+                                                        )
+                                                        clipRect(-bw / 2f, -bh / 2f, -bw / 2f + bw * wipeFraction, bh / 2f) {
+                                                            clip.effects.filter { it.isActiveAt(clipLocalMs) }.forEach { fx ->
+                                                                EffectRenderer.run {
+                                                                    drawEffectOverlay(
+                                                                        effect = fx,
+                                                                        canvasW = bw,
+                                                                        canvasH = bh,
+                                                                        currentTimeMs = drawTimeMs
+                                                                    )
                                                                 }
                                                             }
                                                         }
@@ -1068,8 +1202,8 @@ fun VideoMonitorCanvas(
 
                     if (activeCamera.isActive) {
                         translate(left = canvasW / 2f, top = canvasH / 2f) {
-                            rotate(degrees = -activeCamera.rollDegrees) {
-                                scale(scaleX = activeCamera.zoom, scaleY = activeCamera.zoom) {
+                            rotate(degrees = -activeCamera.rollDegrees, pivot = Offset.Zero) {
+                                scale(scaleX = activeCamera.zoom, scaleY = activeCamera.zoom, pivot = Offset.Zero) {
                                     translate(left = -canvasW / 2f - activeCamera.panX, top = -canvasH / 2f - activeCamera.panY) {
                                         renderScenePass()
                                     }
@@ -1522,9 +1656,10 @@ private fun DrawScope.drawModulatedClipLayerContent(
             colorFilter = ColorFilter.colorMatrix(ColorMatrix(modulation.combinedColorMatrix!!))
         }
     } else null
+    val layerSpanMult = if (modulation.copyBackground != null) 3.5f else 1f
     if (vectorColorPaint != null) {
         drawContext.canvas.saveLayer(
-            Rect(-clipBoundW, -clipBoundH, clipBoundW, clipBoundH),
+            Rect(-clipBoundW * layerSpanMult, -clipBoundH * layerSpanMult, clipBoundW * layerSpanMult, clipBoundH * layerSpanMult),
             vectorColorPaint
         )
     }
@@ -1545,7 +1680,7 @@ private fun DrawScope.drawModulatedClipLayerContent(
                     colorFilter = ColorFilter.colorMatrix(ColorMatrix(overrideMatrix))
                 }
                 drawContext.canvas.saveLayer(
-                    Rect(-clipBoundW, -clipBoundH, clipBoundW, clipBoundH),
+                    Rect(-clipBoundW * layerSpanMult, -clipBoundH * layerSpanMult, clipBoundW * layerSpanMult, clipBoundH * layerSpanMult),
                     layerPaint
                 )
                 try {
@@ -1678,7 +1813,7 @@ private fun DrawScope.drawModulatedClipLayerContent(
                 val rimAlpha = (subAlpha * d3d.rimLight * 0.65f).coerceIn(0f, 0.85f)
                 drawContext.canvas.nativeCanvas.save()
                 concat3dAtZ(1.5f)
-                scale(scaleX = 1.018f, scaleY = 1.018f) {
+                scale(scaleX = 1.018f, scaleY = 1.018f, pivot = Offset.Zero) {
                     drawSliceRaw(rimAlpha, rimFilter, rimMat)
                 }
                 drawContext.canvas.nativeCanvas.restore()
@@ -1716,6 +1851,32 @@ private fun DrawScope.drawModulatedClipLayerContent(
             hasBlur -> (baseOpacity * 0.34f).coerceIn(0.10f, 0.72f)
             hasMotion || hasRadial -> (baseOpacity * 0.64f).coerceIn(0.20f, 0.90f)
             else -> baseOpacity
+        }
+
+        // 0. Copy Background synchronized mirror echoes rendered behind the object
+        modulation.copyBackground?.let { copyBg ->
+            for (inst in copyBg.instances.asReversed()) {
+                val mirrorAlpha = (baseOpacity * inst.alphaMultiplier).coerceIn(0.02f, 0.98f)
+                val mirrorCm = EffectCompositor.createCopyBgTintMatrix(
+                    baseCm = modulation.combinedColorMatrix,
+                    primaryHex = copyBg.primaryColorHex,
+                    secondaryHex = copyBg.secondaryColorHex,
+                    tintMix = copyBg.tintMix,
+                    mirrorIndex = inst.mirrorIndex
+                )
+                val mirrorFilter = if (mirrorCm != null) {
+                    ColorFilter.colorMatrix(ColorMatrix(mirrorCm))
+                } else {
+                    clipColorFilter
+                }
+                translate(left = inst.offsetX, top = inst.offsetY) {
+                    rotate(degrees = inst.rotationDeg, pivot = Offset.Zero) {
+                        scale(scaleX = inst.scaleX, scaleY = inst.scaleY, pivot = Offset.Zero) {
+                            drawWithDepthIfActive(mirrorAlpha, mirrorFilter, mirrorCm)
+                        }
+                    }
+                }
+            }
         }
 
         // 1. Core clip pass
@@ -1796,7 +1957,7 @@ private fun DrawScope.drawModulatedClipLayerContent(
             for (step in 1..3) {
                 val s = 1f + step * strength
                 val alphaStep = (baseOpacity * (0.26f / step)).coerceIn(0.04f, 0.40f)
-                scale(scaleX = s, scaleY = s) {
+                scale(scaleX = s, scaleY = s, pivot = Offset.Zero) {
                     drawWithDepthIfActive(alphaStep, clipColorFilter)
                 }
             }
@@ -1987,7 +2148,7 @@ private fun DrawScope.drawClipLayerContent(
 
                 val textOffset = Offset(-textLayout.size.width / 2f, -textLayout.size.height / 2f)
                 translate(left = anim.offsetX + anim.glitchXShift, top = anim.offsetY) {
-                    scale(scaleX = anim.scaleMultiplier, scaleY = anim.scaleMultiplier) {
+                    scale(scaleX = anim.scaleMultiplier, scaleY = anim.scaleMultiplier, pivot = Offset.Zero) {
                         if (textConfig.hasBackgroundPill) {
                             drawRoundRect(
                                 color = Color(textConfig.backgroundColor).copy(

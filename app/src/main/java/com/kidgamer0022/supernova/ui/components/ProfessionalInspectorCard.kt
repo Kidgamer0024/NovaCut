@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -297,6 +298,11 @@ internal fun ProfessionalInspectorCard(
                                         viewModel.updateClipSpeed(speed, preservePitch, reversed, adjustDur)
                                     },
                                     onApplySpeedRamp = { points -> viewModel.updateClipSpeedRamp(points) },
+                                    onUpdateClipTiming = { startMs, durMs ->
+                                        if (targetClip != null) {
+                                            viewModel.moveClipTimingFromOptions(targetClip.id, startMs, durMs)
+                                        }
+                                    },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -1274,7 +1280,15 @@ private fun ProEffectsTab(
                                                         depthPerspective = preset.defaultDepthPerspective,
                                                         depthRimLight = preset.defaultDepthRimLight,
                                                         depthShadowStrength = preset.defaultDepthShadowStrength,
-                                                        depthAutoOrbit = preset.defaultDepthAutoOrbit
+                                                        depthAutoOrbit = preset.defaultDepthAutoOrbit,
+                                                        copyBgMirrorCount = preset.defaultCopyBgMirrorCount,
+                                                        copyBgLayoutMode = preset.defaultCopyBgLayoutMode,
+                                                        copyBgSpread = preset.defaultCopyBgSpread,
+                                                        copyBgScaleStep = preset.defaultCopyBgScaleStep,
+                                                        copyBgAngleDeg = preset.defaultCopyBgAngleDeg,
+                                                        copyBgOpacityDecay = preset.defaultCopyBgOpacityDecay,
+                                                        copyBgFlipAlternate = preset.defaultCopyBgFlipAlternate,
+                                                        copyBgTintMix = preset.defaultCopyBgTintMix
                                                     )
                                                 )
                                             },
@@ -1516,6 +1530,130 @@ private fun ProEffectsTab(
                                     }
                                 }
 
+                                if (fx.effectiveKernel == EffectKernel.COPY_BACKGROUND) {
+                                    HorizontalDivider(color = palette.divider)
+                                    Text(
+                                        text = "Copy Background Mirror Controls",
+                                        color = palette.accentPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+
+                                    val layoutModes = listOf("Flip H", "Flip V", "Quad", "Radial", "Stack", "Tiled")
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        layoutModes.forEach { mode ->
+                                            val isSel = fx.copyBgLayoutMode == mode
+                                            Surface(
+                                                shape = uiConfig.chipShape,
+                                                color = if (isSel) palette.accentPrimary else palette.surfaceVariant,
+                                                border = BorderStroke(1.dp, if (isSel) palette.accentPrimary else palette.border),
+                                                modifier = Modifier
+                                                    .clip(uiConfig.chipShape)
+                                                    .clickable { onUpdateEffect(fx.copy(copyBgLayoutMode = mode)) }
+                                                    .testTag("pro_fx_copy_bg_mode_${fx.id}_$mode")
+                                            ) {
+                                                Text(
+                                                    text = mode,
+                                                    color = if (isSel) palette.onAccentPrimary else palette.textPrimary,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    ProSliderWithBadge(
+                                        label = "Mirrors",
+                                        value = fx.copyBgMirrorCount.toFloat(),
+                                        valueRange = 1f..12f,
+                                        badgeText = "${fx.copyBgMirrorCount}",
+                                        onValueChange = { onUpdateEffect(fx.copy(copyBgMirrorCount = it.roundToInt().coerceIn(1, 12))) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(copyBgMirrorCount = preset?.defaultCopyBgMirrorCount ?: 2)) },
+                                        tag = "pro_fx_copy_bg_mirrors_${fx.id}"
+                                    )
+
+                                    ProSliderWithBadge(
+                                        label = "Spread",
+                                        value = fx.copyBgSpread,
+                                        valueRange = 0f..1.80f,
+                                        badgeText = String.format(Locale.US, "%.2f", fx.copyBgSpread),
+                                        onValueChange = { onUpdateEffect(fx.copy(copyBgSpread = it)) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(copyBgSpread = preset?.defaultCopyBgSpread ?: 0.55f)) },
+                                        tag = "pro_fx_copy_bg_spread_${fx.id}"
+                                    )
+
+                                    ProSliderWithBadge(
+                                        label = "Mirror Scale",
+                                        value = fx.copyBgScaleStep,
+                                        valueRange = 0.25f..1.60f,
+                                        badgeText = String.format(Locale.US, "%.2fx", fx.copyBgScaleStep),
+                                        onValueChange = { onUpdateEffect(fx.copy(copyBgScaleStep = it)) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(copyBgScaleStep = preset?.defaultCopyBgScaleStep ?: 0.90f)) },
+                                        tag = "pro_fx_copy_bg_scale_${fx.id}"
+                                    )
+
+                                    ProSliderWithBadge(
+                                        label = "Angle",
+                                        value = fx.copyBgAngleDeg,
+                                        valueRange = -180f..180f,
+                                        badgeText = "${fx.copyBgAngleDeg.roundToInt()}°",
+                                        onValueChange = { onUpdateEffect(fx.copy(copyBgAngleDeg = it)) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(copyBgAngleDeg = 0f)) },
+                                        tag = "pro_fx_copy_bg_angle_${fx.id}"
+                                    )
+
+                                    ProSliderWithBadge(
+                                        label = "Mirror Opacity",
+                                        value = fx.copyBgOpacityDecay,
+                                        valueRange = 0.10f..1.0f,
+                                        badgeText = "${(fx.copyBgOpacityDecay * 100f).roundToInt()}%",
+                                        onValueChange = { onUpdateEffect(fx.copy(copyBgOpacityDecay = it)) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(copyBgOpacityDecay = preset?.defaultCopyBgOpacityDecay ?: 0.68f)) },
+                                        tag = "pro_fx_copy_bg_opacity_${fx.id}"
+                                    )
+
+                                    ProSliderWithBadge(
+                                        label = "Backdrop Tint",
+                                        value = fx.copyBgTintMix,
+                                        valueRange = 0f..1f,
+                                        badgeText = "${(fx.copyBgTintMix * 100f).roundToInt()}%",
+                                        onValueChange = { onUpdateEffect(fx.copy(copyBgTintMix = it)) },
+                                        onBadgeClick = { onUpdateEffect(fx.copy(copyBgTintMix = preset?.defaultCopyBgTintMix ?: 0.24f)) },
+                                        tag = "pro_fx_copy_bg_tint_${fx.id}"
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Flip Alternate",
+                                            color = palette.textSecondary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Switch(
+                                            checked = fx.copyBgFlipAlternate,
+                                            onCheckedChange = { onUpdateEffect(fx.copy(copyBgFlipAlternate = it)) },
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = fxAccent,
+                                                checkedTrackColor = fxAccent.copy(alpha = 0.30f)
+                                            ),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("pro_fx_copy_bg_flip_${fx.id}")
+                                        )
+                                    }
+                                }
+
                                 // Primary Tint Swatches
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1632,7 +1770,7 @@ private fun ProEffectsTab(
                                         }
 
                                         val safeClipDur = clipDurationMs.coerceAtLeast(1000L)
-                                        val maxStart = (safeClipDur - 300L).coerceAtLeast(300L)
+                                        val maxStart = maxOf((safeClipDur - 300L).coerceAtLeast(300L), 120_000L)
                                         val startOffsetSec = fx.startOffsetMs.coerceIn(0L, maxStart) / 1000f
                                         ProSliderWithBadge(
                                             label = "Start",
@@ -1713,8 +1851,8 @@ private fun ProEffectsTab(
                                         }
 
                                         if (customSpanActive) {
-                                            val spanMax = (safeClipDur - fx.startOffsetMs).coerceAtLeast(400L)
-                                            val currentSpan = (fx.durationMs ?: spanMax).coerceIn(300L, spanMax)
+                                            val currentSpan = fx.durationMs ?: (safeClipDur - fx.startOffsetMs).coerceAtLeast(400L)
+                                            val spanMax = maxOf(safeClipDur - fx.startOffsetMs, currentSpan + 10_000L, 60_000L).coerceAtLeast(400L)
                                             ProSliderWithBadge(
                                                 label = "Length",
                                                 value = currentSpan.toFloat(),

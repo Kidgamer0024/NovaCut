@@ -710,6 +710,8 @@ fun EditorScreen(
                         ramTransformLookup = { timeMs, clipId -> viewModel.getCachedRamTransform(timeMs, clipId) },
                         onCyclePreviewScale = { viewModel.cyclePreviewRenderScale() },
                         showOverlayHud = !isSimpleUi,
+                        isScalePositionLocked = isScalePositionLocked,
+                        isRotatePositionLocked = isRotatePositionLocked,
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -889,6 +891,7 @@ fun EditorScreen(
                                 onRenameTrack = { id, newName -> viewModel.renameTrack(id, newName) },
                                 onDeleteTrack = { id -> viewModel.deleteTrack(id) },
                                 onMoveClipTiming = { id, s, d -> viewModel.moveClipTimingFromOptions(id, s, d) },
+                                onMoveEffectWindow = { clipId, fxId, s, d -> viewModel.moveEffectWindow(clipId, fxId, s, d) },
                                 showAssistBar = !isSimpleUi,
                                 showKeyframeControls = !isSimpleUi,
                                 showLiveRamToggle = !isSimpleUi,
@@ -979,12 +982,18 @@ fun EditorScreen(
                             }
                         }
                         EditorToolTab.SPEED -> {
+                            val activeTargetClip = selectedClip ?: resolvedTargetClip
                             ClipSpeedPanel(
-                                selectedClip = selectedClip ?: resolvedTargetClip,
+                                selectedClip = activeTargetClip,
                                 onApplySpeed = { speed, preservePitch, reversed, adjustDur ->
                                     viewModel.updateClipSpeed(speed, preservePitch, reversed, adjustDur)
                                 },
                                 onApplySpeedRamp = { points -> viewModel.updateClipSpeedRamp(points) },
+                                onUpdateClipTiming = { startMs, durMs ->
+                                    if (activeTargetClip != null) {
+                                        viewModel.moveClipTimingFromOptions(activeTargetClip.id, startMs, durMs)
+                                    }
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

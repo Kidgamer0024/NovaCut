@@ -516,6 +516,8 @@ fun ProfessionalWorkspace(
     var isFullscreenMonitor by remember { mutableStateOf(false) }
     var timelineZoom by remember { mutableFloatStateOf(1.0f) }
     var openLayersTrigger by remember { mutableIntStateOf(0) }
+    val isScalePositionLocked by viewModel.isScalePositionLocked.collectAsState()
+    val isRotatePositionLocked by viewModel.isRotatePositionLocked.collectAsState()
 
     fun openInspectorSection(section: ProInspectorSection) {
         activeSection = section
@@ -925,6 +927,7 @@ fun ProfessionalWorkspace(
                         onRenameTrack = { id, newName -> viewModel.renameTrack(id, newName) },
                         onDeleteTrack = { id -> viewModel.deleteTrack(id) },
                         onMoveClipTiming = { id, s, d -> viewModel.moveClipTimingFromOptions(id, s, d) },
+                        onMoveEffectWindow = { clipId, fxId, s, d -> viewModel.moveEffectWindow(clipId, fxId, s, d) },
                         showHeaderPlayButton = false,
                         showActionHeader = false,
                         showAssistBar = false,
@@ -1068,6 +1071,8 @@ fun ProfessionalWorkspace(
                             onCyclePreviewScale = { viewModel.cyclePreviewRenderScale() },
                             showOverlayHud = false,
                             showSafeGrid = showSafeGrid,
+                            isScalePositionLocked = isScalePositionLocked,
+                            isRotatePositionLocked = isRotatePositionLocked,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1111,6 +1116,8 @@ private fun ProfessionalMonitorCard(
     val palette = studioPalette()
     val uiConfig = studioUiConfig()
     val strokeWidth = uiConfig.uiStyle.borderWidthDp.dp
+    val isScalePositionLocked by viewModel.isScalePositionLocked.collectAsState()
+    val isRotatePositionLocked by viewModel.isRotatePositionLocked.collectAsState()
 
     val elevationDp = uiConfig.uiStyle.elevationDp.dp
 
@@ -1152,6 +1159,8 @@ private fun ProfessionalMonitorCard(
                     onCyclePreviewScale = { viewModel.cyclePreviewRenderScale() },
                     showOverlayHud = false,
                     showSafeGrid = showSafeGrid,
+                    isScalePositionLocked = isScalePositionLocked,
+                    isRotatePositionLocked = isRotatePositionLocked,
                     modifier = Modifier.fillMaxSize()
                 )
 

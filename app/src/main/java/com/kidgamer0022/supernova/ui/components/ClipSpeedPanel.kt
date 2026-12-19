@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -117,6 +118,7 @@ fun ClipSpeedPanel(
     selectedClip: ClipItem?,
     onApplySpeed: (speed: Float, preserveAudioPitch: Boolean, isReversed: Boolean, adjustDuration: Boolean) -> Unit,
     onApplySpeedRamp: (List<SpeedRampPoint>) -> Unit = {},
+    onUpdateClipTiming: (Long, Long) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val palette = studioPalette()
@@ -240,6 +242,61 @@ fun ClipSpeedPanel(
                     )
                 }
             }
+        }
+
+        // Clip Duration & Timing Section (for all clips including normal 2D, text, shapes, videos, audio)
+        var draftDurationMs by remember(selectedClip.id, selectedClip.durationMs) {
+            mutableLongStateOf(selectedClip.durationMs)
+        }
+        var draftStartMs by remember(selectedClip.id, selectedClip.startTimeMs) {
+            mutableLongStateOf(selectedClip.startTimeMs)
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Clip Duration & Span", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = "${ProjectMappers.formatDuration(draftDurationMs)} (Start: ${ProjectMappers.formatDuration(draftStartMs)})",
+                color = palette.accentPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        // Duration Slider
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Length", color = palette.textSecondary, fontSize = 11.sp, modifier = Modifier.width(46.dp))
+            Slider(
+                value = draftDurationMs.toFloat().coerceIn(300f, 60_000f),
+                onValueChange = {
+                    draftDurationMs = it.toLong()
+                    onUpdateClipTiming(draftStartMs, draftDurationMs)
+                },
+                valueRange = 300f..60_000f,
+                colors = SliderDefaults.colors(
+                    thumbColor = palette.accentPrimary,
+                    activeTrackColor = palette.accentPrimary,
+                    inactiveTrackColor = palette.border
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("clip_duration_slider")
+            )
+            Text(
+                text = String.format(Locale.US, "%.1fs", draftDurationMs / 1000f),
+                color = palette.accentPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(42.dp)
+            )
         }
 
         // Preset Multiplier Chips

@@ -1186,6 +1186,35 @@ internal fun EffectLivePreviewCanvas(
                 )
             }
 
+            EffectKernel.COPY_BACKGROUND -> {
+                drawRect(Color(0xFF0A0F1D))
+                val cardW = w * 0.38f
+                val cardH = h * 0.56f
+                val drift = sin(rad * 0.9f) * w * 0.04f
+                val offsets = listOf(-w * 0.24f - drift, w * 0.24f + drift)
+                for ((idx, ox) in offsets.withIndex()) {
+                    val mColor = if (idx == 0) primary else secondary
+                    drawRect(
+                        color = mColor.copy(alpha = 0.26f),
+                        topLeft = Offset(cx + ox - cardW * 0.44f, cy - cardH * 0.44f),
+                        size = Size(cardW * 0.88f, cardH * 0.88f)
+                    )
+                    drawRect(
+                        color = mColor.copy(alpha = 0.62f),
+                        topLeft = Offset(cx + ox - cardW * 0.44f, cy - cardH * 0.44f),
+                        size = Size(cardW * 0.88f, cardH * 0.88f),
+                        style = Stroke(width = 1.3.dp.toPx())
+                    )
+                }
+                drawSampleScene(w, h)
+                drawRect(
+                    color = Color.White.copy(alpha = 0.85f),
+                    topLeft = Offset(cx - cardW * 0.5f, cy - cardH * 0.5f),
+                    size = Size(cardW, cardH),
+                    style = Stroke(width = 1.8.dp.toPx())
+                )
+            }
+
             else -> {
                 drawSampleScene(w, h)
                 drawRect(primary.copy(alpha = 0.20f))
